@@ -1,0 +1,46 @@
+import { useEffect, useState } from "react";
+import { snapshotEngine, type SnapshotSpec } from "../engine/snapshots.ts";
+
+type ThumbnailProps = {
+  spec: SnapshotSpec;
+  alt: string;
+  className?: string;
+};
+
+/** Renders a cached WebGL snapshot of a visi character/feeling/pose using the shared offscreen renderer. */
+export function Thumbnail({ spec, alt, className }: ThumbnailProps) {
+  const serialized = JSON.stringify(spec);
+  const [src, setSrc] = useState<string>(() => snapshotEngine.getCached(spec) ?? "");
+
+  useEffect(() => {
+    let active = true;
+    const cached = snapshotEngine.getCached(spec);
+    if (cached) {
+      setSrc(cached);
+      return;
+    }
+    snapshotEngine.render(spec).then((url) => {
+      if (active && url) setSrc(url);
+    });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serialized]);
+
+  if (!src) {
+    return (
+      <div
+        className={className}
+        aria-label={alt}
+        style={{
+          width: "100%",
+          height: "100%",
+          background: "radial-gradient(circle, rgba(148,163,184,0.16), transparent 70%)",
+        }}
+      />
+    );
+  }
+
+  return <img src={src} alt={alt} className={className} draggable={false} />;
+}

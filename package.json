@@ -41,7 +41,9 @@
     "prepack": "npm run build",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/accents-test.mjs && node scripts/feel-test.mjs && node scripts/calls-test.mjs",
-    "test:package": "npm run build && node scripts/package-test.mjs"
+    "test:package": "npm run build && node scripts/package-test.mjs",
+    "studio": "npm --prefix studio run dev",
+    "studio:build": "npm --prefix studio run build"
   },
   "peerDependencies": {
     "react": "^18.0.0 || ^19.0.0"
