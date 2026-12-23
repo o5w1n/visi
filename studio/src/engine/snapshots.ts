@@ -21,6 +21,8 @@ type QueueJob = {
   key: string;
   spec: SnapshotSpec;
   resolve: (dataUrl: string) => void;
+  /** One for each caller waiting. The job is dropped once all of them have gone. */
+  waiting: (AbortSignal | undefined)[];
 };
 
 const CACHE_LIMIT = 350;
@@ -60,7 +62,7 @@ class SnapshotEngine {
   private currentColoursKey = "";
   private currentSize = 128;
   private cache = new Map<string, string>();
-  private inFlight = new Map<string, Promise<string>>();
+  private inFlight = new Map<string, { promise: Promise<string>; waiting: QueueJob["waiting"] }>();
   private queue: QueueJob[] = [];
   private draining = false;
 
@@ -91,18 +93,23 @@ class SnapshotEngine {
     return this.cache.get(keyFor(spec)) ?? null;
   }
 
-  render(spec: SnapshotSpec): Promise<string> {
+  /** Resolves to "" when the render fails, or when `signal` aborts before its turn comes. */
+  render(spec: SnapshotSpec, signal?: AbortSignal): Promise<string> {
     const key = keyFor(spec);
     const hit = this.cache.get(key);
     if (hit) return Promise.resolve(hit);
     const pending = this.inFlight.get(key);
-    if (pending) return pending;
+    if (pending) {
+      pending.waiting.push(signal);
+      return pending.promise;
+    }
 
+    const waiting: QueueJob["waiting"] = [signal];
     const promise = new Promise<string>((resolve) => {
-      this.queue.push({ key, spec, resolve });
-      this.drain();
+      this.queue.push({ key, spec, resolve, waiting });
     });
-    this.inFlight.set(key, promise);
+    this.inFlight.set(key, { promise, waiting });
+    this.drain();
     return promise;
   }
 
@@ -112,7 +119,12 @@ class SnapshotEngine {
     try {
       while (this.queue.length > 0) {
         const job = this.queue.shift()!;
-        const { key, spec, resolve } = job;
+        const { key, spec, resolve, waiting } = job;
+        if (waiting.every((signal) => signal?.aborted)) {
+          this.inFlight.delete(key);
+          resolve("");
+          continue;
+        }
         const cached = this.cache.get(key);
         if (cached) {
           this.inFlight.delete(key);

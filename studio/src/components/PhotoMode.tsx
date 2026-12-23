@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ArrowLeft, Camera, Dices, RotateCcw, Video } from "lucide-react";
 import type { Activity, FeelingName, Form, Pad, Vec, VisiStore } from "visi-react";
 import { mount, type Mounted } from "@visi-core/render.ts";
@@ -6,6 +6,8 @@ import { FEELING_META, FEELING_NAMES, PHOTO_PALETTES } from "../data/catalog.ts"
 import type { CharacterProfile, PhotoBgStyle, PhotoSettings } from "../types.ts";
 import { captureHighResPhoto, recordPhotoWebM } from "../engine/snapshots.ts";
 import { downloadBlob } from "../engine/urlHash.ts";
+import { isTyping } from "../engine/keyboard.ts";
+import { HexField } from "./HexField.tsx";
 import { ScrubInput } from "./ScrubInput.tsx";
 
 type PhotoModeProps = {
@@ -15,6 +17,8 @@ type PhotoModeProps = {
   activeFeelingName: FeelingName;
   activity: Activity;
   form: Form;
+  /** What the stage shows. A clip can move it away from the avatar's own. */
+  spikiness: number;
   gaze: Vec | null;
   still: boolean;
   settings: PhotoSettings;
@@ -35,6 +39,7 @@ export function PhotoMode({
   activeFeelingName,
   activity,
   form,
+  spikiness,
   gaze,
   still,
   settings,
@@ -118,13 +123,29 @@ export function PhotoMode({
     }
   };
 
-  const onFrameWheel = (e: ReactWheelEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const delta = e.deltaY > 0 ? -6 : 6;
-    onSettingsChange({
-      zoom: Math.max(40, Math.min(220, Math.round(settings.zoom + delta))),
-    });
-  };
+  const frameRef = useRef<HTMLDivElement | null>(null);
+  const zoomBy = useRef<(step: number) => void>(() => {});
+  zoomBy.current = (step) => onSettingsChange({ zoom: Math.max(40, Math.min(220, Math.round(settings.zoom + step))) });
+
+  // React listens for the wheel passively, which cannot stop the page from scrolling.
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!frame) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      zoomBy.current(e.deltaY > 0 ? -6 : 6);
+    };
+    frame.addEventListener("wheel", onWheel, { passive: false });
+    return () => frame.removeEventListener("wheel", onWheel);
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !isTyping(e)) onExit();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onExit]);
 
   const handleCapture = async () => {
     if (busy) return;
@@ -146,7 +167,7 @@ export function PhotoMode({
             feeling: currentPad,
             activity,
             form,
-            spikiness: character.spikiness,
+            spikiness,
             target: gaze,
             colours: character.colours,
             params: character.params,
@@ -197,6 +218,7 @@ export function PhotoMode({
 
         <div className="photo-stage-frame-wrap">
           <div
+            ref={frameRef}
             className={`photo-frame ${settings.bgStyle === "transparent" ? "photo-checkerboard" : ""}`}
             style={{
               borderRadius: `${settings.radius}%`,
@@ -207,7 +229,6 @@ export function PhotoMode({
             onPointerMove={onFramePointerMove}
             onPointerUp={onFramePointerUp}
             onPointerCancel={onFramePointerUp}
-            onWheel={onFrameWheel}
           >
             <div
               className="photo-canvas-transform"
@@ -305,7 +326,7 @@ export function PhotoMode({
                 />
                 <ScrubInput
                   label="Spikiness"
-                  value={character.spikiness}
+                  value={spikiness}
                   min={0}
                   max={1}
                   step={0.02}
@@ -352,7 +373,7 @@ export function PhotoMode({
                 <button
                   type="button"
                   className="btn btn-sm"
-                  onClick={() => onSettingsChange({ offsetX: 0, offsetY: 0, zoom: 100, radius: 14, framing: "bust" })}
+                  onClick={() => onSettingsChange({ offsetX: 0, offsetY: 0, zoom: 100, radius: 16, framing: "bust" })}
                 >
                   Reset framing
                 </button>
@@ -466,48 +487,13 @@ export function PhotoMode({
 
               {settings.bgStyle !== "transparent" && (
                 <div className="scrub-grid">
-                  <div className="color-row">
-                    <span style={{ fontSize: 12.5, fontWeight: 600 }}>
-                      {settings.bgStyle === "solid" ? "Colour" : "Start colour"}
-                    </span>
-                    <div className="color-input-group">
-                      <input
-                        type="color"
-                        className="color-swatch"
-                        value={settings.bgColor1}
-                        onChange={(e) => onSettingsChange({ bgColor1: e.target.value })}
-                      />
-                      <input
-                        type="text"
-                        className="color-hex"
-                        value={settings.bgColor1}
-                        onChange={(e) => {
-                          if (/^#[0-9a-fA-F]{6}$/.test(e.target.value)) onSettingsChange({ bgColor1: e.target.value });
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  {(settings.bgStyle === "linear" || settings.bgStyle === "radial") && (
-                    <div className="color-row">
-                      <span style={{ fontSize: 12.5, fontWeight: 600 }}>End colour</span>
-                      <div className="color-input-group">
-                        <input
-                          type="color"
-                          className="color-swatch"
-                          value={settings.bgColor2}
-                          onChange={(e) => onSettingsChange({ bgColor2: e.target.value })}
-                        />
-                        <input
-                          type="text"
-                          className="color-hex"
-                          value={settings.bgColor2}
-                          onChange={(e) => {
-                            if (/^#[0-9a-fA-F]{6}$/.test(e.target.value)) onSettingsChange({ bgColor2: e.target.value });
-                          }}
-                        />
-                      </div>
-                    </div>
+                  <HexField
+                    label={settings.bgStyle === "solid" ? "Colour" : "Start colour"}
+                    value={settings.bgColor1}
+                    onChange={(bgColor1) => onSettingsChange({ bgColor1 })}
+                  />
+                  {settings.bgStyle !== "solid" && (
+                    <HexField label="End colour" value={settings.bgColor2} onChange={(bgColor2) => onSettingsChange({ bgColor2 })} />
                   )}
 
                   {settings.bgStyle === "linear" && (

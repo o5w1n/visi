@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Github, X } from "lucide-react";
+import { Github } from "lucide-react";
 import { ACCENT_NAMES, ACTIVITY_NAMES, BODY_NAMES, FEELING_NAMES, FIGURE_NAMES, HEAD_NAMES } from "../data/catalog.ts";
 import type { TabId } from "../types.ts";
+import { Modal } from "./Modal.tsx";
 
 const PIPELINE: { id: TabId; title: string; summary: string; details: string }[] = [
   {
@@ -53,143 +54,134 @@ export function HelpModal({ activeTab, onSelectTab, onClose }: { activeTab: TabI
   const current = PIPELINE.find((p) => p.id === step) ?? PIPELINE[0];
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="What is Visi Avatar Studio?" onClick={onClose}>
-      <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <h2>How Visi Avatar Studio works</h2>
-          <button type="button" className="btn btn-sm" onClick={onClose} aria-label="Close">
-            <X size={15} />
+    <Modal title="How Visi Avatar Studio works" onClose={onClose}>
+      <div className="pipeline-steps">
+        {PIPELINE.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={`chip ${step === item.id ? "active" : ""}`}
+            onClick={() => setStep(item.id)}
+          >
+            {item.title}
           </button>
-        </div>
-        <div className="modal-body">
-          <div className="pipeline-steps">
-            {PIPELINE.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={`chip ${step === item.id ? "active" : ""}`}
-                onClick={() => setStep(item.id)}
-              >
-                {item.title}
-              </button>
-            ))}
-          </div>
-
-          <h3 style={{ margin: "6px 0", color: "var(--ink)", fontSize: 16 }}>{current.title}</h3>
-          <p style={{ margin: "0 0 8px", fontWeight: 600, color: "var(--ink)" }}>{current.summary}</p>
-          <p style={{ margin: "0 0 16px" }}>{current.details}</p>
-
-          <div className="btn-row">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => {
-                onSelectTab(current.id);
-                onClose();
-              }}
-            >
-              Open {current.title.split(". ")[1]} tab
-            </button>
-            <button type="button" className="btn" onClick={onClose}>
-              Close
-            </button>
-          </div>
-        </div>
+        ))}
       </div>
-    </div>
+
+      <h3 style={{ margin: "6px 0", color: "var(--ink)", fontSize: 16 }}>{current.title}</h3>
+      <p style={{ margin: "0 0 8px", fontWeight: 600, color: "var(--ink)" }}>{current.summary}</p>
+      <p style={{ margin: "0 0 16px" }}>{current.details}</p>
+
+      <div className="btn-row">
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => {
+            onSelectTab(current.id);
+            onClose();
+          }}
+        >
+          Open {current.title.split(". ")[1]} tab
+        </button>
+        <button type="button" className="btn" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </Modal>
   );
 }
 
 export function DocsModal({ onClose }: { onClose: () => void }) {
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="visi-react API Reference" onClick={onClose}>
-      <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <h2>visi-react · Repository &amp; API Reference</h2>
-          <button type="button" className="btn btn-sm" onClick={onClose} aria-label="Close">
-            <X size={15} />
-          </button>
-        </div>
-        <div className="modal-body">
-          <p style={{ marginTop: 0 }}>
-            <strong>visi</strong> (<code>visi-react</code> v0.2.0) is a live WebGL React avatar for AI agents with real-time feelings,
-            activities, gaze tracking, speech accents, and an LLM tool helper.
-          </p>
+    <Modal title="visi-react · Repository & API Reference" onClose={onClose}>
+      <p style={{ marginTop: 0 }}>
+        <strong>visi</strong> (<code>visi-react</code> v0.2.0) is a live WebGL React avatar for AI agents with real-time feelings,
+        activities, gaze tracking, speech accents, and an LLM tool helper.
+      </p>
 
-          <div className="btn-row" style={{ marginBottom: 14 }}>
-            <a
-              href="https://github.com/o5w1n/visi"
-              target="_blank"
-              rel="noreferrer"
-              className="btn btn-primary btn-sm"
-              style={{ textDecoration: "none" }}
-            >
-              <Github size={13} />
-              View o5w1n/visi on GitHub
-            </a>
-          </div>
+      <div className="btn-row" style={{ marginBottom: 14 }}>
+        <a
+          href="https://github.com/o5w1n/visi"
+          target="_blank"
+          rel="noreferrer"
+          className="btn btn-primary btn-sm"
+          style={{ textDecoration: "none" }}
+        >
+          <Github size={13} />
+          View o5w1n/visi on GitHub
+        </a>
+      </div>
 
-          <h3 style={{ margin: "12px 0 6px", color: "var(--ink)", fontSize: 14 }}>Package exports (10 values)</h3>
-          <pre className="code-block">{`Visi, useVisi, createVisi, expressTool,
+      <h3 style={{ margin: "12px 0 6px", color: "var(--ink)", fontSize: 14 }}>Package exports (10 values)</h3>
+      <pre className="code-block">{`Visi, useVisi, createVisi, expressTool,
 FEELING_NAMES (${FEELING_NAMES.length}), ACTIVITY_NAMES (${ACTIVITY_NAMES.length}), ACCENT_NAMES (${ACCENT_NAMES.length}),
 FIGURE_NAMES (${FIGURE_NAMES.length}), HEAD_NAMES (${HEAD_NAMES.length}), BODY_NAMES (${BODY_NAMES.length})`}</pre>
 
-          <h3 style={{ margin: "12px 0 6px", color: "var(--ink)", fontSize: 14 }}>Store methods</h3>
-          <ul style={{ margin: "0 0 12px", paddingLeft: 18 }}>
-            <li><code>visi.feel(feeling | pad | null, &#123; over, hold, settleMotion &#125;)</code> — ease into any feeling or PAD point</li>
-            <li><code>visi.setRestingMood(mood)</code> — baseline feeling returned to when held feelings expire</li>
-            <li><code>visi.idle() / listen() / think() / speak() / work()</code> — independent activity layers</li>
-            <li><code>visi.accent(kind?, &#123; size, speed, side, lead &#125;)</code> — 15 speaking gestures, 4 listening gestures</li>
-            <li><code>visi.voice(0..1 | null)</code> — real-time speaking loudness modulation</li>
-            <li><code>visi.form(&apos;figure&apos; | &apos;ball&apos;)</code> — manual morph between figure and spiky ball</li>
-            <li><code>visi.character(&#123; figure, head, body &#125;)</code> &amp; <code>visi.setSpikiness(0..1)</code></li>
-            <li><code>visi.load(presetName | presetObject | visiState)</code> — atomic multi-field update</li>
-          </ul>
+      <h3 style={{ margin: "12px 0 6px", color: "var(--ink)", fontSize: 14 }}>Store methods</h3>
+      <ul style={{ margin: "0 0 12px", paddingLeft: 18 }}>
+        <li><code>visi.feel(feeling | pad | null, &#123; over, hold, settleMotion &#125;)</code> — ease into any feeling or PAD point</li>
+        <li><code>visi.setRestingMood(mood)</code> — baseline feeling returned to when held feelings expire</li>
+        <li><code>visi.idle() / listen() / think() / speak() / work()</code> — independent activity layers</li>
+        <li><code>visi.accent(kind?, &#123; size, speed, side, lead &#125;)</code> — 15 speaking gestures, 4 listening gestures</li>
+        <li><code>visi.voice(0..1 | null)</code> — real-time speaking loudness modulation</li>
+        <li><code>visi.form(&apos;figure&apos; | &apos;ball&apos;)</code> — manual morph between figure and spiky ball</li>
+        <li><code>visi.character(&#123; figure, head, body &#125;)</code> &amp; <code>visi.setSpikiness(0..1)</code></li>
+        <li><code>visi.load(presetName | presetObject | visiState)</code> — atomic multi-field update</li>
+      </ul>
 
-          <h3 style={{ margin: "12px 0 6px", color: "var(--ink)", fontSize: 14 }}>&lt;Visi /&gt; Props</h3>
-          <p style={{ margin: 0 }}>
-            <code>visi</code>, <code>target</code> (React Ref or <code>&#123; x, y &#125;</code>), <code>framing</code> (<code>&quot;bust&quot; | &quot;face&quot;</code>), <code>still</code>, <code>className</code>, <code>style</code>, <code>label</code>.
-          </p>
-        </div>
-      </div>
-    </div>
+      <h3 style={{ margin: "12px 0 6px", color: "var(--ink)", fontSize: 14 }}>&lt;Visi /&gt; Props</h3>
+      <p style={{ margin: 0 }}>
+        <code>visi</code>, <code>target</code> (React Ref or <code>&#123; x, y &#125;</code>), <code>framing</code> (<code>&quot;bust&quot; | &quot;face&quot;</code>), <code>still</code>, <code>className</code>, <code>style</code>, <code>label</code>.
+      </p>
+    </Modal>
   );
 }
 
-const SHORTCUTS: [string, string][] = [
-  ["Space", "Play / pause clip"],
-  ["← / →", "Step 0.1 s back / forward"],
-  ["Shift + ← / →", "Step 1.0 s back / forward"],
-  [", / .", "Previous / next keyframe"],
-  ["Home / End", "Jump to start / end"],
-  ["L", "Toggle loop"],
-  ["K", "Add keyframe at playhead"],
-  ["Delete", "Delete selected keyframe"],
-  ["Ctrl+Z / Ctrl+Shift+Z", "Undo / redo clip edit"],
-  ["?", "Show shortcuts help"],
+const SHORTCUTS: { title: string; entries: [string, string][] }[] = [
+  {
+    title: "Anywhere",
+    entries: [
+      ["1 – 6", "Switch tab"],
+      ["Space", "Freeze / resume"],
+      ["R", "Surprise me"],
+      ["P", "Photo Mode"],
+      ["?", "Show this list"],
+      ["Esc", "Close or go back"],
+    ],
+  },
+  {
+    title: "In Clips",
+    entries: [
+      ["Space", "Play / pause clip"],
+      ["L", "Toggle loop"],
+      ["← / →", "Step 0.1 s"],
+      ["Shift + ← / →", "Step 1 s"],
+      [", / .", "Previous / next keyframe"],
+      ["Home / End", "Jump to start / end"],
+      ["K", "Add keyframe at playhead"],
+      ["Delete", "Delete keyframe"],
+      ["Ctrl + Z", "Undo edit"],
+      ["Ctrl + Shift + Z", "Redo edit"],
+    ],
+  },
 ];
 
 export function ShortcutsModal({ onClose }: { onClose: () => void }) {
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Timeline keyboard shortcuts" onClick={onClose}>
-      <div className="modal-panel" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <h2>Timeline keyboard shortcuts</h2>
-          <button type="button" className="btn btn-sm" onClick={onClose} aria-label="Close">
-            <X size={15} />
-          </button>
-        </div>
-        <div className="modal-body">
+    <Modal title="Keyboard shortcuts" maxWidth={560} onClose={onClose}>
+      {SHORTCUTS.map((group) => (
+        <section key={group.title}>
+          <h3 className="section-label">{group.title}</h3>
           <div className="shortcut-list">
-            {SHORTCUTS.map(([keys, desc]) => (
-              <div key={keys} className="shortcut-item">
+            {group.entries.map(([combo, desc]) => (
+              <div key={combo} className="shortcut-item">
                 <span>{desc}</span>
-                <kbd>{keys}</kbd>
+                <kbd>{combo}</kbd>
               </div>
             ))}
           </div>
-        </div>
-      </div>
-    </div>
+        </section>
+      ))}
+    </Modal>
   );
 }

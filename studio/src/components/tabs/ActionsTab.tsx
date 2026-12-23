@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { Bot, Download, Mic, MicOff, Play, Plus, Radio, Sparkles, Trash2, Upload, Volume2, Zap } from "lucide-react";
 import {
   expressTool,
@@ -6,11 +6,11 @@ import {
   type AccentSettings,
   type Activity,
   type Form,
-  type Preset,
   type VisiStore,
 } from "visi-react";
 import { ACCENT_META, ACCENT_NAMES, ACTIVITY_META, ACTIVITY_NAMES } from "../../data/catalog.ts";
 import type { NamedPreset } from "../../types.ts";
+import { parsePresetFile } from "../../engine/schema.ts";
 import { downloadJson, readJsonFile } from "../../engine/urlHash.ts";
 import { ScrubInput } from "../ScrubInput.tsx";
 
@@ -22,7 +22,10 @@ type ActionsTabProps = {
   form: Form;
   ballWhileWorking: boolean;
   voiceMode: VoiceMode;
+  /** The level set by hand in manual mode. */
   voiceLevel: number;
+  /** The level sent on the latest frame, whatever its source. */
+  voiceNow: RefObject<number>;
   presets: NamedPreset[];
   onSetActivity: (act: Activity) => void;
   onBallWhileWorkingChange: (v: boolean) => void;
@@ -56,6 +59,34 @@ const AGENT_EXAMPLES = [
   },
 ];
 
+/** Moves once a frame, so it writes to the DOM itself and leaves the rest of the studio alone. */
+function VoiceMeter({ level }: { level: RefObject<number> }) {
+  const fill = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let raf = 0;
+    const draw = () => {
+      if (fill.current) fill.current.style.width = `${Math.round(level.current * 100)}%`;
+      raf = requestAnimationFrame(draw);
+    };
+    draw();
+    return () => cancelAnimationFrame(raf);
+  }, [level]);
+
+  return (
+    <div className="voice-meter" aria-hidden="true">
+      <div ref={fill} className="voice-meter-fill" />
+    </div>
+  );
+}
+
+const VOICE_LABEL: Record<VoiceMode, string> = {
+  auto: "Built-in rhythm",
+  manual: "Set by hand",
+  synth: "Simulated speech",
+  mic: "Listening to your mic",
+};
+
 export function ActionsTab({
   visi,
   activity,
@@ -63,6 +94,7 @@ export function ActionsTab({
   ballWhileWorking,
   voiceMode,
   voiceLevel,
+  voiceNow,
   presets,
   onSetActivity,
   onBallWhileWorkingChange,
@@ -105,19 +137,13 @@ export function ActionsTab({
   };
 
   const handleImportPreset = async (file: File) => {
-    try {
-      const parsed = await readJsonFile<{ name?: string; preset?: Preset } & Preset>(file);
-      const presetObj: Preset = parsed.preset ?? parsed;
-      const item: NamedPreset = {
-        id: `preset-${Date.now()}`,
-        name: parsed.name?.trim() || file.name.replace(/\.json$/i, ""),
-        preset: presetObj,
-      };
-      onImportPreset(item);
-      onToast(`Imported preset "${item.name}"`);
-    } catch {
-      onToast("Invalid preset JSON file.");
+    const item = parsePresetFile(await readJsonFile(file), file.name.replace(/(\.preset)?\.json$/i, ""));
+    if (!item) {
+      onToast("That file is not a valid preset.");
+      return;
     }
+    onImportPreset(item);
+    onToast(`Imported preset "${item.name}"`);
   };
 
   const tool = expressTool(visi);
@@ -205,7 +231,7 @@ export function ActionsTab({
             <Volume2 size={15} style={{ verticalAlign: "-2px", marginRight: 6 }} />
             Speech &amp; voice volume
           </h2>
-          <span className="card-meta">{voiceMode === "auto" ? "Built-in rhythm" : `${Math.round(voiceLevel * 100)}%`}</span>
+          <span className="card-meta">{VOICE_LABEL[voiceMode]}</span>
         </div>
         <p className="card-subtitle">
           Drives <code>visi.voice(level)</code> while speaking so spikes and head beats move with audio loudness.
@@ -253,9 +279,7 @@ export function ActionsTab({
           </button>
         </div>
 
-        <div className="voice-meter" aria-label="Voice volume level">
-          <div className="voice-meter-fill" style={{ width: `${Math.round(voiceLevel * 100)}%` }} />
-        </div>
+        {voiceMode !== "auto" && <VoiceMeter level={voiceNow} />}
 
         {voiceMode === "manual" && (
           <ScrubInput

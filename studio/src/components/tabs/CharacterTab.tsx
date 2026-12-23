@@ -17,7 +17,9 @@ import {
   defaultFeelingStops,
 } from "../../data/catalog.ts";
 import type { CharacterProfile, Framing } from "../../types.ts";
+import { newId, parseCharacter } from "../../engine/schema.ts";
 import { readJsonFile } from "../../engine/urlHash.ts";
+import { HexField } from "../HexField.tsx";
 import { ScrubInput } from "../ScrubInput.tsx";
 import { Thumbnail } from "../Thumbnail.tsx";
 
@@ -35,6 +37,9 @@ type CharacterTabProps = {
   onRandomize: () => void;
   onPreviewAngle: (gaze: Vec | null, framing: Framing, form: Form) => void;
   onPreviewFeeling: (feeling: FeelingName) => void;
+  editing: boolean;
+  unsaved: boolean;
+  onEditingChange: (editing: boolean) => void;
   onToast: (msg: string) => void;
 };
 
@@ -52,9 +57,11 @@ export function CharacterTab({
   onRandomize,
   onPreviewAngle,
   onPreviewFeeling,
+  editing,
+  unsaved,
+  onEditingChange: setEditing,
   onToast,
 }: CharacterTabProps) {
-  const [editing, setEditing] = useState(false);
   const [showCast, setShowCast] = useState(false);
   const [showShaderLook, setShowShaderLook] = useState(false);
   const [colourFeeling, setColourFeeling] = useState<FeelingName>("calm");
@@ -63,27 +70,12 @@ export function CharacterTab({
   const currentFigure = figureName({ head: activeCharacter.head, body: activeCharacter.body });
 
   const handleImportFile = async (file: File) => {
-    try {
-      const data = await readJsonFile<Partial<CharacterProfile>>(file);
-      if (!data.head || !data.body || !(HEAD_NAMES as readonly string[]).includes(data.head) || !(BODY_NAMES as readonly string[]).includes(data.body)) {
-        onToast("Invalid .visi.json file: missing valid head and body.");
-        return;
-      }
-      const imported: CharacterProfile = {
-        id: `custom-${Date.now()}`,
-        name: typeof data.name === "string" && data.name.trim() ? data.name.trim() : "Imported Visi",
-        head: data.head as HeadName,
-        body: data.body as BodyName,
-        spikiness: typeof data.spikiness === "number" ? Math.min(1, Math.max(0, data.spikiness)) : 0.3,
-        restingMood: data.restingMood ?? "calm",
-        colours: data.colours,
-        params: data.params,
-      };
-      onImportCharacter(imported);
-      onToast(`Imported "${imported.name}"`);
-    } catch {
-      onToast("Could not parse JSON file.");
+    const imported = parseCharacter(await readJsonFile(file));
+    if (!imported) {
+      onToast("That file is not a valid avatar.");
+      return;
     }
+    onImportCharacter({ ...imported, id: newId("custom") });
   };
 
   const updateColours = (patch: Partial<Colours>) => {
@@ -96,7 +88,12 @@ export function CharacterTab({
     onUpdateActiveCharacter({ colours: isEmpty ? undefined : next });
   };
 
-  const feelingStops = (activeCharacter.colours?.feelings?.[colourFeeling] as [string, string, string] | undefined) ?? defaultFeelingStops(colourFeeling);
+  const ownStops = activeCharacter.colours?.feelings?.[colourFeeling];
+  const designedStops = defaultFeelingStops(colourFeeling);
+  // The library takes two or more colours. This editor shows three.
+  const feelingStops: [string, string, string] = ownStops
+    ? [ownStops[0], ownStops[Math.floor((ownStops.length - 1) / 2)], ownStops[ownStops.length - 1]]
+    : designedStops;
 
   const setFeelingStop = (index: 0 | 1 | 2, hex: string) => {
     const nextStops: [string, string, string] = [...feelingStops];
@@ -295,25 +292,8 @@ export function CharacterTab({
           </div>
 
           {activeCharacter.colours?.tint && (
-            <div className="color-row" style={{ marginTop: 6, marginBottom: 10 }}>
-              <span style={{ fontSize: 12.5, fontWeight: 600 }}>Tint hex</span>
-              <div className="color-input-group">
-                <input
-                  type="color"
-                  className="color-swatch"
-                  value={activeCharacter.colours.tint}
-                  onChange={(e) => updateColours({ tint: e.target.value })}
-                />
-                <input
-                  type="text"
-                  className="color-hex"
-                  value={activeCharacter.colours.tint}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    if (/^#[0-9a-fA-F]{6}$/.test(v)) updateColours({ tint: v });
-                  }}
-                />
-              </div>
+            <div style={{ margin: "6px 0 10px" }}>
+              <HexField label="Tint" value={activeCharacter.colours.tint} onChange={(tint) => updateColours({ tint })} />
             </div>
           )}
 
@@ -345,26 +325,12 @@ export function CharacterTab({
           </div>
           <div className="scrub-grid">
             {(["Crown", "Mid-face", "Body base"] as const).map((stopLabel, idx) => (
-              <div key={stopLabel} className="color-row">
-                <span style={{ fontSize: 12.5, fontWeight: 600 }}>{stopLabel}</span>
-                <div className="color-input-group">
-                  <input
-                    type="color"
-                    className="color-swatch"
-                    value={feelingStops[idx]}
-                    onChange={(e) => setFeelingStop(idx as 0 | 1 | 2, e.target.value)}
-                  />
-                  <input
-                    type="text"
-                    className="color-hex"
-                    value={feelingStops[idx]}
-                    onChange={(e) => {
-                      const v = e.target.value;
-                      if (/^#[0-9a-fA-F]{6}$/.test(v)) setFeelingStop(idx as 0 | 1 | 2, v);
-                    }}
-                  />
-                </div>
-              </div>
+              <HexField
+                key={stopLabel}
+                label={stopLabel}
+                value={feelingStops[idx]}
+                onChange={(hex) => setFeelingStop(idx as 0 | 1 | 2, hex)}
+              />
             ))}
           </div>
         </div>
@@ -424,7 +390,7 @@ export function CharacterTab({
         </div>
 
         {/* Sticky Builder Action Footer */}
-        <div className="card" style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+        <div className="card builder-footer">
           <div className="btn-row">
             {!activeCharacter.builtIn && (
               <button
@@ -446,13 +412,10 @@ export function CharacterTab({
                 onSaveCharacter(
                   {
                     ...activeCharacter,
-                    id: `custom-${Date.now()}`,
-                    builtIn: false,
                     name: `${activeCharacter.name} copy`,
                   },
                   true,
                 );
-                onToast("Duplicated character");
               }}
             >
               <Copy size={14} />
@@ -463,13 +426,12 @@ export function CharacterTab({
             type="button"
             className="btn btn-primary"
             onClick={() => {
-              onSaveCharacter(activeCharacter, activeCharacter.builtIn);
+              onSaveCharacter(activeCharacter);
               setEditing(false);
-              onToast(`Saved "${activeCharacter.name}"`);
             }}
           >
             <Save size={14} />
-            Save
+            {activeCharacter.builtIn ? "Save as new avatar" : unsaved ? "Save changes" : "Done"}
           </button>
         </div>
       </div>
@@ -505,11 +467,9 @@ export function CharacterTab({
                 key={ch.id}
                 type="button"
                 className={`char-tile ${active ? "active" : ""}`}
+                aria-pressed={active}
                 onClick={() => onSelectCharacter(ch.id)}
-                onDoubleClick={() => {
-                  onSelectCharacter(ch.id);
-                  setEditing(true);
-                }}
+                onDoubleClick={() => setEditing(true)}
               >
                 <div className="char-tile-thumb">
                   <Thumbnail
@@ -539,7 +499,7 @@ export function CharacterTab({
             className="char-tile char-tile-add"
             onClick={() => {
               const fresh: CharacterProfile = {
-                id: `custom-${Date.now()}`,
+                id: newId("custom"),
                 name: "Custom Visi",
                 head: activeCharacter.head,
                 body: activeCharacter.body,

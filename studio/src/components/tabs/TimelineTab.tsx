@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -19,6 +19,9 @@ import {
 import type { AccentName, Activity, FeelingName, Form } from "visi-react";
 import { ACCENT_NAMES, ACTIVITY_NAMES, FEELING_NAMES, TRACK_META } from "../../data/catalog.ts";
 import type { CharacterProfile, ChoreographyClip, ClipKeyframe, TrackKind } from "../../types.ts";
+import { SHARED_ID } from "../../types.ts";
+import { isTyping } from "../../engine/keyboard.ts";
+import { newId, parseClip } from "../../engine/schema.ts";
 import { downloadJson, readJsonFile } from "../../engine/urlHash.ts";
 import { ScrubInput } from "../ScrubInput.tsx";
 import { Thumbnail } from "../Thumbnail.tsx";
@@ -36,8 +39,9 @@ type TimelineTabProps = {
   currentTime: number;
   onSelectClip: (id: string) => void;
   onUpdateClip: (clip: ChoreographyClip) => void;
-  onCreateClip: (clip: ChoreographyClip) => void;
+  onCreateClip: (clip: ChoreographyClip, keepPlayhead?: boolean) => void;
   onDeleteClip: (id: string) => void;
+  isShared: boolean;
   onTogglePlay: () => void;
   onSeek: (time: number) => void;
   onToggleLoop: () => void;
@@ -48,7 +52,7 @@ type TimelineTabProps = {
 };
 
 function defaultKeyframe(track: TrackKind, time: number): ClipKeyframe {
-  const id = `kf-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const id = newId("kf");
   const t = Number(time.toFixed(2));
   switch (track) {
     case "feeling":
@@ -95,6 +99,7 @@ export function TimelineTab({
   onUpdateClip,
   onCreateClip,
   onDeleteClip,
+  isShared,
   onTogglePlay,
   onSeek,
   onToggleLoop,
@@ -108,130 +113,149 @@ export function TimelineTab({
   const [selectedKfId, setSelectedKfId] = useState<string | null>(activeClip.keyframes[0]?.id ?? null);
   const [undoStack, setUndoStack] = useState<ChoreographyClip[]>([]);
   const [redoStack, setRedoStack] = useState<ChoreographyClip[]>([]);
+  const lastEdit = useRef({ field: "", at: 0 });
+  const [drag, setDrag] = useState<{ id: string; startX: number; time: number; moved: boolean } | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const isEditable = !activeClip.builtIn;
   const sortedKfs = [...activeClip.keyframes].sort((a, b) => a.time - b.time);
   const selectedKf = sortedKfs.find((k) => k.id === selectedKfId) ?? null;
 
-  const commitClipEdit = (next: ChoreographyClip) => {
-    setUndoStack((prev) => [...prev.slice(-24), activeClip]);
+  // The history belongs to one clip. Kept across a switch, undo would write the old clip's edits behind the user's back.
+  useEffect(() => {
+    setUndoStack([]);
     setRedoStack([]);
-    onUpdateClip(next);
-  };
+    lastEdit.current = { field: "", at: 0 };
+  }, [activeClip.id]);
 
   const handleUndo = () => {
-    if (undoStack.length === 0) return;
-    const prev = undoStack[undoStack.length - 1];
-    setUndoStack((s) => s.slice(0, -1));
-    setRedoStack((s) => [...s, activeClip]);
+    const prev = undoStack.at(-1);
+    if (!prev) return;
+    lastEdit.current.field = "";
+    setUndoStack((all) => all.slice(0, -1));
+    setRedoStack((all) => [...all, activeClip]);
     onUpdateClip(prev);
   };
 
   const handleRedo = () => {
-    if (redoStack.length === 0) return;
-    const next = redoStack[redoStack.length - 1];
-    setRedoStack((s) => s.slice(0, -1));
-    setUndoStack((s) => [...s, activeClip]);
+    const next = redoStack.at(-1);
+    if (!next) return;
+    lastEdit.current.field = "";
+    setRedoStack((all) => all.slice(0, -1));
+    setUndoStack((all) => [...all, activeClip]);
     onUpdateClip(next);
   };
 
   const duplicateToEdit = () => {
-    const copy: ChoreographyClip = {
+    onCreateClip({
       ...activeClip,
-      id: `clip-${Date.now()}`,
-      name: `${activeClip.name} (Edit)`,
+      id: newId("clip"),
+      name: isShared ? activeClip.name : `${activeClip.name} (Edit)`,
       builtIn: false,
-      keyframes: activeClip.keyframes.map((k) => ({ ...k, id: `kf-${Math.random().toString(36).slice(2, 8)}` })),
-    };
-    setUndoStack([]);
-    setRedoStack([]);
-    onCreateClip(copy);
-    onToast("Duplicated clip for editing");
+      keyframes: activeClip.keyframes.map((k) => ({ ...k, id: newId("kf") })),
+    });
+    onToast(isShared ? `Saved "${activeClip.name}"` : "Duplicated clip for editing");
   };
 
   const createNewClip = () => {
     const fresh: ChoreographyClip = {
-      id: `clip-${Date.now()}`,
+      id: newId("clip"),
       name: "New Choreography",
       description: "Custom choreography sequence",
       builtIn: false,
       duration: 6.0,
       keyframes: [
-        { id: `kf-1-${Date.now()}`, time: 0, track: "activity", activity: "listening" },
-        { id: `kf-2-${Date.now()}`, time: 0, track: "feeling", feeling: "curious", feelingOver: 0.5 },
-        { id: `kf-3-${Date.now()}`, time: 1.5, track: "accent", accent: "soft-nod", accentSettings: { size: 1.15 } },
-        { id: `kf-4-${Date.now()}`, time: 3.0, track: "feeling", feeling: "delighted", feelingOver: 0.5 },
+        { id: newId("kf"), time: 0, track: "activity", activity: "listening" },
+        { id: newId("kf"), time: 0, track: "feeling", feeling: "curious", feelingOver: 0.5 },
+        { id: newId("kf"), time: 1.5, track: "accent", accent: "soft-nod", accentSettings: { size: 1.15 } },
+        { id: newId("kf"), time: 3.0, track: "feeling", feeling: "delighted", feelingOver: 0.5 },
       ],
     };
-    setUndoStack([]);
-    setRedoStack([]);
     onCreateClip(fresh);
     setSelectedKfId(fresh.keyframes[0].id);
   };
 
-  const ensureEditableAndMutate = (fn: (clip: ChoreographyClip) => ChoreographyClip) => {
-    if (activeClip.builtIn) {
-      const copy: ChoreographyClip = {
-        ...activeClip,
-        id: `clip-${Date.now()}`,
-        name: `${activeClip.name} (Custom)`,
-        builtIn: false,
-        keyframes: activeClip.keyframes.map((k) => ({ ...k })),
-      };
-      onCreateClip(fn(copy));
-      onToast("Created editable draft copy");
+  /** Changes the clip. Quick changes to the same `field`, such as a slider being dragged, are undone as one. */
+  const editClip = (field: string, fn: (clip: ChoreographyClip) => ChoreographyClip) => {
+    if (!isEditable) {
+      onCreateClip(fn({ ...activeClip, id: newId("clip"), name: `${activeClip.name} (Custom)`, builtIn: false }), true);
+      onToast("Editing your own copy of this clip");
       return;
     }
-    commitClipEdit(fn(activeClip));
+    const now = Date.now();
+    const continues = field !== "" && field === lastEdit.current.field && now - lastEdit.current.at < 800;
+    lastEdit.current = { field, at: now };
+    if (!continues) setUndoStack((all) => [...all.slice(-49), activeClip]);
+    setRedoStack([]);
+    onUpdateClip(fn(activeClip));
   };
 
   const addKeyframeOnTrack = (track: TrackKind, atTime: number) => {
-    const clamped = Math.max(0, Math.min(activeClip.duration, Number(atTime.toFixed(2))));
-    const kf = defaultKeyframe(track, clamped);
-    ensureEditableAndMutate((clip) => ({
-      ...clip,
-      keyframes: [...clip.keyframes, kf].sort((a, b) => a.time - b.time),
-    }));
+    const kf = defaultKeyframe(track, Math.max(0, Math.min(activeClip.duration, atTime)));
+    editClip("", (clip) => ({ ...clip, keyframes: [...clip.keyframes, kf] }));
     setSelectedKfId(kf.id);
   };
 
-  const updateSelectedKf = (patch: Partial<ClipKeyframe>) => {
-    if (!selectedKf) return;
-    ensureEditableAndMutate((clip) => ({
+  const updateKeyframe = (id: string, patch: Partial<ClipKeyframe>) =>
+    editClip(`${id}:${Object.keys(patch).join()}`, (clip) => ({
       ...clip,
-      keyframes: clip.keyframes
-        .map((k) => (k.id === selectedKf.id ? { ...k, ...patch } : k))
-        .sort((a, b) => a.time - b.time),
+      keyframes: clip.keyframes.map((k) => (k.id === id ? { ...k, ...patch } : k)),
     }));
+
+  const updateSelectedKf = (patch: Partial<ClipKeyframe>) => {
+    if (selectedKf) updateKeyframe(selectedKf.id, patch);
   };
 
   const deleteSelectedKf = () => {
     if (!selectedKf) return;
-    const idx = sortedKfs.findIndex((k) => k.id === selectedKf.id);
-    ensureEditableAndMutate((clip) => ({
-      ...clip,
-      keyframes: clip.keyframes.filter((k) => k.id !== selectedKf.id),
-    }));
-    const neighbor = sortedKfs[idx - 1] ?? sortedKfs[idx + 1] ?? null;
-    setSelectedKfId(neighbor?.id ?? null);
+    const idx = sortedKfs.indexOf(selectedKf);
+    editClip("", (clip) => ({ ...clip, keyframes: clip.keyframes.filter((k) => k.id !== selectedKf.id) }));
+    setSelectedKfId((sortedKfs[idx - 1] ?? sortedKfs[idx + 1])?.id ?? null);
+  };
+
+  const timeAt = (e: { clientX: number }, lane: Element) => {
+    const box = lane.getBoundingClientRect();
+    return Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)) * activeClip.duration;
+  };
+
+  const onKeyframeMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    if (!drag) return;
+    const lane = e.currentTarget.parentElement;
+    if (!lane || (!drag.moved && Math.abs(e.clientX - drag.startX) < 4)) return;
+    setDrag({ ...drag, moved: true, time: Number((Math.round(timeAt(e, lane) / 0.05) * 0.05).toFixed(2)) });
+  };
+
+  const onKeyframeUp = (kf: ClipKeyframe) => {
+    if (!drag) return;
+    setDrag(null);
+    if (drag.moved && drag.time !== kf.time) updateKeyframe(kf.id, { time: drag.time });
+    onSeek(drag.moved ? drag.time : kf.time);
   };
 
   // Keyboard shortcuts when Timeline tab is active
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (isTyping(e) || e.altKey) return;
+      if (e.ctrlKey || e.metaKey) {
+        if (e.key.toLowerCase() !== "z") return;
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+        return;
+      }
 
       if (e.code === "Space") {
+        // Space on a focused button presses that button. A keyframe has nothing to press.
+        const button = (e.target as HTMLElement).closest("button, a");
+        if (button && !button.classList.contains("timeline-keyframe")) return;
         e.preventDefault();
         onTogglePlay();
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
-        onSeek(Math.max(0, currentTime - (e.shiftKey ? 1 : 0.1)));
+        onSeek(currentTime - (e.shiftKey ? 1 : 0.1));
       } else if (e.key === "ArrowRight") {
         e.preventDefault();
-        onSeek(Math.min(activeClip.duration, currentTime + (e.shiftKey ? 1 : 0.1)));
+        onSeek(currentTime + (e.shiftKey ? 1 : 0.1));
       } else if (e.key === "Home") {
         onSeek(0);
       } else if (e.key === "End") {
@@ -240,51 +264,32 @@ export function TimelineTab({
         onToggleLoop();
       } else if (e.key.toLowerCase() === "k") {
         addKeyframeOnTrack(selectedKf?.track ?? "feeling", currentTime);
-      } else if (e.key === ",") {
-        const prev = [...sortedKfs].reverse().find((k) => k.time < currentTime - 0.01);
-        if (prev) {
-          setSelectedKfId(prev.id);
-          onSeek(prev.time);
-        }
-      } else if (e.key === ".") {
-        const next = sortedKfs.find((k) => k.time > currentTime + 0.01);
-        if (next) {
-          setSelectedKfId(next.id);
-          onSeek(next.time);
+      } else if (e.key === "," || e.key === ".") {
+        const to =
+          e.key === "."
+            ? sortedKfs.find((k) => k.time > currentTime + 0.01)
+            : sortedKfs.findLast((k) => k.time < currentTime - 0.01);
+        if (to) {
+          setSelectedKfId(to.id);
+          onSeek(to.time);
         }
       } else if ((e.key === "Delete" || e.key === "Backspace") && selectedKf && isEditable) {
         e.preventDefault();
         deleteSelectedKf();
-      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
-        e.preventDefault();
-        if (e.shiftKey) handleRedo();
-        else handleUndo();
-      } else if (e.key === "?") {
-        onOpenShortcuts();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeClip, currentTime, selectedKfId, isEditable, undoStack.length, redoStack.length]);
+  });
 
   const handleImportClip = async (file: File) => {
-    try {
-      const data = await readJsonFile<ChoreographyClip>(file);
-      if (!data.name || !Array.isArray(data.keyframes) || typeof data.duration !== "number") {
-        onToast("Invalid .clip.json file.");
-        return;
-      }
-      const imported: ChoreographyClip = {
-        ...data,
-        id: `clip-${Date.now()}`,
-        builtIn: false,
-      };
-      onCreateClip(imported);
-      onToast(`Imported clip "${imported.name}"`);
-    } catch {
-      onToast("Could not parse clip JSON.");
+    const imported = parseClip(await readJsonFile(file));
+    if (!imported) {
+      onToast("That file is not a valid clip.");
+      return;
     }
+    onCreateClip({ ...imported, id: newId("clip") });
+    onToast(`Imported clip "${imported.name}"`);
   };
 
   // Sample 8 frames for the Frame Sheet view
@@ -342,7 +347,7 @@ export function TimelineTab({
         >
           {clips.map((c) => (
             <option key={c.id} value={c.id}>
-              {c.name} ({c.duration.toFixed(1)} s{c.builtIn ? " · built-in" : " · custom"})
+              {c.name} ({c.duration.toFixed(1)} s{c.id === SHARED_ID ? " · from link" : c.builtIn ? " · built-in" : " · custom"})
             </option>
           ))}
         </select>
@@ -373,6 +378,15 @@ export function TimelineTab({
         </div>
       </div>
 
+      {isShared && (
+        <div className="draft-banner">
+          <span>This clip came from a shared link and is not saved yet.</span>
+          <button type="button" className="btn btn-sm btn-primary" onClick={duplicateToEdit}>
+            Save a copy
+          </button>
+        </div>
+      )}
+
       {/* Editable Draft Banner + Metadata */}
       {isEditable && (
         <div className="draft-banner">
@@ -388,10 +402,8 @@ export function TimelineTab({
             <button
               type="button"
               className="btn btn-sm btn-danger"
-              onClick={() => {
-                onDeleteClip(activeClip.id);
-                onToast("Deleted clip");
-              }}
+              aria-label="Delete clip"
+              onClick={() => onDeleteClip(activeClip.id)}
             >
               <Trash2 size={12} />
             </button>
@@ -407,7 +419,10 @@ export function TimelineTab({
               className="input"
               aria-label="Clip name"
               value={activeClip.name}
-              onChange={(e) => commitClipEdit({ ...activeClip, name: e.target.value })}
+              onChange={(e) => {
+                const name = e.target.value;
+                editClip("name", (clip) => ({ ...clip, name }));
+              }}
             />
             <button type="button" className="btn btn-sm" disabled={undoStack.length === 0} onClick={handleUndo} title="Undo (Ctrl+Z)">
               <Undo2 size={13} />
@@ -424,7 +439,7 @@ export function TimelineTab({
             step={0.5}
             precision={1}
             unit="s"
-            onChange={(duration) => commitClipEdit({ ...activeClip, duration })}
+            onChange={(duration) => editClip("duration", (clip) => ({ ...clip, duration }))}
           />
         </div>
       )}
@@ -514,10 +529,12 @@ export function TimelineTab({
               {/* Ruler */}
               <div
                 className="timeline-ruler"
-                onClick={(e) => {
-                  const box = e.currentTarget.getBoundingClientRect();
-                  const pct = Math.max(0, Math.min(1, (e.clientX - box.left) / box.width));
-                  onSeek(Number((pct * activeClip.duration).toFixed(2)));
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  onSeek(timeAt(e, e.currentTarget));
+                }}
+                onPointerMove={(e) => {
+                  if (e.currentTarget.hasPointerCapture(e.pointerId)) onSeek(timeAt(e, e.currentTarget));
                 }}
               >
                 {ticks.map((t) => (
@@ -538,18 +555,25 @@ export function TimelineTab({
                 const meta = TRACK_META[track];
                 return (
                   <div key={track} className="timeline-track">
-                    <div className="timeline-track-label">
+                    <button
+                      type="button"
+                      className="timeline-track-label"
+                      title={`Add a ${meta.label} keyframe at the playhead`}
+                      aria-label={`Add a ${meta.label} keyframe at the playhead`}
+                      onClick={() => addKeyframeOnTrack(track, currentTime)}
+                    >
                       <span className="timeline-track-dot" style={{ background: meta.color }} />
                       <span>{meta.short}</span>
-                    </div>
+                      <Plus size={11} className="timeline-track-add" />
+                    </button>
                     <div
                       className="timeline-track-lane"
-                      title={`Click anywhere on ${meta.label} lane to add a keyframe`}
+                      title={`Double-click to add a ${meta.label} keyframe here`}
                       onClick={(e) => {
-                        if ((e.target as HTMLElement).dataset.kf) return;
-                        const box = e.currentTarget.getBoundingClientRect();
-                        const pct = Math.max(0, Math.min(1, (e.clientX - box.left) / box.width));
-                        addKeyframeOnTrack(track, pct * activeClip.duration);
+                        if (e.target === e.currentTarget) onSeek(timeAt(e, e.currentTarget));
+                      }}
+                      onDoubleClick={(e) => {
+                        if (e.target === e.currentTarget) addKeyframeOnTrack(track, timeAt(e, e.currentTarget));
                       }}
                     >
                       <div className="timeline-playhead" style={{ left: `${playheadPct}%`, opacity: 0.45 }} />
@@ -557,15 +581,25 @@ export function TimelineTab({
                         <button
                           key={kf.id}
                           type="button"
-                          data-kf="true"
-                          className={`timeline-keyframe ${selectedKfId === kf.id ? "selected" : ""}`}
+                          className={`timeline-keyframe ${selectedKfId === kf.id ? "selected" : ""} ${drag?.id === kf.id && drag.moved ? "dragging" : ""}`}
+                          data-time={drag?.id === kf.id ? `${drag.time.toFixed(2)}s` : undefined}
+                          aria-label={`${meta.label} at ${kf.time.toFixed(2)} seconds: ${summarizeKeyframe(kf)}`}
                           style={{
-                            left: `${Math.min(100, (kf.time / activeClip.duration) * 100)}%`,
+                            left: `${Math.min(100, ((drag?.id === kf.id ? drag.time : kf.time) / activeClip.duration) * 100)}%`,
                             background: meta.color,
                           }}
                           title={`${meta.label} @ ${kf.time.toFixed(2)}s: ${summarizeKeyframe(kf)}`}
+                          onPointerDown={(e) => {
+                            e.currentTarget.setPointerCapture(e.pointerId);
+                            setSelectedKfId(kf.id);
+                            setDrag({ id: kf.id, startX: e.clientX, time: kf.time, moved: false });
+                          }}
+                          onPointerMove={onKeyframeMove}
+                          onPointerUp={() => onKeyframeUp(kf)}
+                          onPointerCancel={() => setDrag(null)}
                           onClick={(e) => {
-                            e.stopPropagation();
+                            // A click with no pointer behind it came from the keyboard.
+                            if (e.detail !== 0) return;
                             setSelectedKfId(kf.id);
                             onSeek(kf.time);
                           }}
@@ -608,6 +642,9 @@ export function TimelineTab({
               );
             })}
           </div>
+        )}
+        {viewMode === "timeline" && (
+          <p className="timeline-hint">Drag a diamond to move it. Double-click a lane, or press a track name, to add one.</p>
         )}
       </div>
 

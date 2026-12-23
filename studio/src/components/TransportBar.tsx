@@ -8,8 +8,8 @@ import {
   Film,
   Pause,
   Play,
+  RotateCcw,
   Smile,
-  Square,
   Waypoints,
   Zap,
 } from "lucide-react";
@@ -73,8 +73,15 @@ export function TransportBar({
         setPopoverOpen(false);
       }
     };
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPopoverOpen(false);
+    };
     window.addEventListener("mousedown", onOutside);
-    return () => window.removeEventListener("mousedown", onOutside);
+    window.addEventListener("keydown", onEscape);
+    return () => {
+      window.removeEventListener("mousedown", onOutside);
+      window.removeEventListener("keydown", onEscape);
+    };
   }, [popoverOpen]);
 
   const progressPct = clipPlaying
@@ -179,6 +186,7 @@ export function TransportBar({
               type="button"
               className="transport-play"
               title={clipPlaying ? "Pause clip" : still ? "Resume live animation" : "Freeze still frame"}
+              aria-label={clipPlaying ? "Pause clip" : still ? "Resume live animation" : "Freeze still frame"}
               onClick={onTogglePlayOrStill}
             >
               {clipPlaying || !still ? <Pause size={15} /> : <Play size={15} />}
@@ -188,15 +196,17 @@ export function TransportBar({
               type="button"
               className="transport-icon-btn"
               title="Reset to idle, figure form, and resting mood"
+              aria-label="Reset the avatar"
               onClick={onStopAll}
             >
-              <Square size={13} />
+              <RotateCcw size={14} />
             </button>
             <span className="transport-divider" />
             <button
               id="transport-feeling-popover-btn"
               type="button"
               className="held-feeling-btn"
+              aria-expanded={popoverOpen}
               onClick={() => setPopoverOpen((o) => !o)}
               title="Switch held feeling quickly"
             >
@@ -247,6 +257,7 @@ export function TransportBar({
           id="tab-character"
           type="button"
           className={`tab-btn ${activeTab === "character" ? "active" : ""}`}
+          aria-current={activeTab === "character" ? "page" : undefined}
           onClick={() => onSelectTab("character")}
         >
           <span className="tab-char-mini">
@@ -271,6 +282,7 @@ export function TransportBar({
           id="tab-gaze"
           type="button"
           className={`tab-btn ${activeTab === "gaze" ? "active" : ""}`}
+          aria-current={activeTab === "gaze" ? "page" : undefined}
           onClick={() => onSelectTab("gaze")}
         >
           <Crosshair size={18} />
@@ -281,6 +293,7 @@ export function TransportBar({
           id="tab-feelings"
           type="button"
           className={`tab-btn ${activeTab === "feelings" ? "active" : ""}`}
+          aria-current={activeTab === "feelings" ? "page" : undefined}
           onClick={() => onSelectTab("feelings")}
         >
           <Smile size={18} />
@@ -291,6 +304,7 @@ export function TransportBar({
           id="tab-actions"
           type="button"
           className={`tab-btn ${activeTab === "actions" ? "active" : ""}`}
+          aria-current={activeTab === "actions" ? "page" : undefined}
           onClick={() => onSelectTab("actions")}
         >
           <Zap size={18} />
@@ -301,6 +315,7 @@ export function TransportBar({
           id="tab-timeline"
           type="button"
           className={`tab-btn ${activeTab === "timeline" ? "active" : ""}`}
+          aria-current={activeTab === "timeline" ? "page" : undefined}
           onClick={() => onSelectTab("timeline")}
         >
           <Film size={18} />
@@ -311,6 +326,7 @@ export function TransportBar({
           id="tab-export"
           type="button"
           className={`tab-btn ${activeTab === "export" ? "active" : ""}`}
+          aria-current={activeTab === "export" ? "page" : undefined}
           onClick={() => onSelectTab("export")}
         >
           <Download size={18} />
