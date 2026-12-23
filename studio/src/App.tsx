@@ -37,7 +37,7 @@ import {
 } from "./types.ts";
 import { isTyping } from "./engine/keyboard.ts";
 import { newId, parseCharacter, parseClip, parseNamedPreset } from "./engine/schema.ts";
-import { linkWasOpened, loadList, loadSession, markLinkOpened, save, saveSession, TAB_IDS } from "./engine/storage.ts";
+import { loadList, loadSession, markLinkOpened, openedLink, save, saveSession, TAB_IDS } from "./engine/storage.ts";
 import { buildShareUrl, clearShareHash, copyToClipboard, hasShareHash, readShareFromHash } from "./engine/urlHash.ts";
 import { Stage } from "./components/Stage.tsx";
 import { Toast, type ToastMessage } from "./components/Toast.tsx";
@@ -92,7 +92,10 @@ const TAB_TITLES: Record<TabId, string> = {
 export function App() {
   const share = useMemo(() => readShareFromHash(), []);
   // After a reload the session goes on where it was, with what the link brought still in the lists.
-  const initialShare = useMemo(() => (linkWasOpened() ? null : share), [share]);
+  const opened = useMemo(() => openedLink(), []);
+  const initialShare = opened ? null : share;
+  const sharedCharacter = opened?.avatar === false ? undefined : share?.character;
+  const sharedClip = opened?.clip === false ? undefined : share?.clip;
   const storedSession = useMemo(() => loadSession(), []);
   const initialSession = initialShare ? null : storedSession;
   const leftBehind = initialShare && storedSession?.unsaved ? recovered(storedSession.unsaved) : null;
@@ -101,14 +104,14 @@ export function App() {
   const [customCharacters, setCustomCharacters] = useState<CharacterProfile[]>(() => {
     const stored = loadList(LS_CHARS, parseCharacter);
     if (leftBehind && !stored.some((c) => c.id === leftBehind.id)) stored.push(leftBehind);
-    return share ? [{ ...share.character, id: SHARED_ID, builtIn: true }, ...stored] : stored;
+    return sharedCharacter ? [{ ...sharedCharacter, id: SHARED_ID, builtIn: true }, ...stored] : stored;
   });
 
   const [customPresets, setCustomPresets] = useState<NamedPreset[]>(() => loadList(LS_PRESETS, parseNamedPreset));
 
   const [customClips, setCustomClips] = useState<ChoreographyClip[]>(() => {
     const stored = loadList(LS_CLIPS, parseClip);
-    return share?.clip ? [{ ...share.clip, id: SHARED_ID, builtIn: true }, ...stored] : stored;
+    return sharedClip ? [{ ...sharedClip, id: SHARED_ID, builtIn: true }, ...stored] : stored;
   });
 
   const characters = useMemo(() => [...BUILT_IN_CHARACTERS, ...customCharacters], [customCharacters]);
@@ -119,7 +122,7 @@ export function App() {
   const [activeCharId, setActiveCharId] = useState<string>(() => {
     if (initialShare) return SHARED_ID;
     const last = initialSession?.characterId;
-    return last && (last !== SHARED_ID || share) ? last : "builtin-visitor";
+    return last && (last !== SHARED_ID || sharedCharacter) ? last : "builtin-visitor";
   });
   const activeCharacterBase = characters.find((c) => c.id === activeCharId) ?? BUILT_IN_CHARACTERS[1];
   const [draftOverrides, setDraftOverrides] = useState<Partial<CharacterProfile>>(() => {
@@ -172,12 +175,12 @@ export function App() {
   }, []);
 
   // Once everything the link brought has been saved, the address bar no longer needs it.
-  const linkUsedUp = share !== null && ![...customCharacters, ...customClips].some((item) => item.id === SHARED_ID);
+  const avatarLeft = customCharacters.some((c) => c.id === SHARED_ID);
+  const clipLeft = customClips.some((c) => c.id === SHARED_ID);
   useEffect(() => {
-    if (!linkUsedUp) return;
-    clearShareHash();
-    markLinkOpened();
-  }, [linkUsedUp]);
+    if (share && !avatarLeft && !clipLeft) clearShareHash();
+    markLinkOpened({ avatar: avatarLeft, clip: clipLeft });
+  }, [share, avatarLeft, clipLeft]);
 
   // Persist custom items
   useEffect(() => save(LS_CHARS, customCharacters.filter((c) => c.id !== SHARED_ID)), [customCharacters]);
@@ -190,7 +193,6 @@ export function App() {
   const [still, setStill] = useState(() => window.matchMedia(REDUCED_MOTION).matches);
 
   useEffect(() => {
-    markLinkOpened();
     saveSession({ characterId: activeCharId, unsaved: unsaved ? activeCharacter : null, tab: activeTab, framing });
   }, [activeCharId, unsaved, activeCharacter, activeTab, framing]);
 
@@ -732,7 +734,7 @@ export function App() {
     // The address bar is the fallback only. Left there after a copy, a reload would bring this moment back over newer work.
     try {
       window.history.replaceState(null, "", url);
-      markLinkOpened();
+      markLinkOpened({ avatar: avatarLeft, clip: clipLeft });
       showToast("Could not reach the clipboard. The link is in the address bar.");
     } catch {
       showToast("Could not copy the link.");

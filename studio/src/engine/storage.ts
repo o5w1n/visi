@@ -64,19 +64,25 @@ export const saveSession = (session: Session) => save(LS_SESSION, session);
 // Kept for this tab only, so a reload carries on with the user's work while the same link in a new tab opens afresh.
 const SS_LINK = "visi-studio-open-link";
 
-/** Notes that the link in the address bar has been opened in this tab. */
-export function markLinkOpened() {
+/** What a link brought that has not been saved yet. */
+type LinkParts = { avatar: boolean; clip: boolean };
+
+/** Notes that the link in the address bar has been opened in this tab, and what of it is still to be saved. */
+export function markLinkOpened(left: LinkParts) {
   try {
-    sessionStorage.setItem(SS_LINK, window.location.hash);
+    sessionStorage.setItem(SS_LINK, JSON.stringify({ hash: window.location.hash, ...left }));
   } catch {
     // Storage is blocked. A reload opens the link again.
   }
 }
 
-export function linkWasOpened(): boolean {
+/** What is still to be saved from the link in the address bar, or null when this tab has not opened it before. */
+export function openedLink(): LinkParts | null {
   try {
-    return sessionStorage.getItem(SS_LINK) === window.location.hash;
+    const noted = JSON.parse(sessionStorage.getItem(SS_LINK) ?? "null");
+    if (noted?.hash !== window.location.hash) return null;
+    return { avatar: noted.avatar === true, clip: noted.clip === true };
   } catch {
-    return false;
+    return null;
   }
 }
