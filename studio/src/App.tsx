@@ -16,6 +16,7 @@ import {
 import { nearestFeeling } from "@visi-core/pad.ts";
 import { figureName, randomPair } from "@visi-core/parts/figure.ts";
 import { LISTENING_ACCENTS } from "@visi-core/accents.ts";
+import { WORK_WAIT } from "@visi-core/data.ts";
 import {
   BUILT_IN_CHARACTERS,
   BUILT_IN_CLIPS,
@@ -36,8 +37,8 @@ import {
 } from "./types.ts";
 import { isTyping } from "./engine/keyboard.ts";
 import { newId, parseCharacter, parseClip, parseNamedPreset } from "./engine/schema.ts";
-import { loadList, loadSession, save, saveSession, TAB_IDS } from "./engine/storage.ts";
-import { buildShareUrl, copyToClipboard, hasShareHash, readShareFromHash } from "./engine/urlHash.ts";
+import { linkWasOpened, loadList, loadSession, markLinkOpened, save, saveSession, TAB_IDS } from "./engine/storage.ts";
+import { buildShareUrl, clearShareHash, copyToClipboard, hasShareHash, readShareFromHash } from "./engine/urlHash.ts";
 import { Stage } from "./components/Stage.tsx";
 import { Toast, type ToastMessage } from "./components/Toast.tsx";
 import { TransportBar } from "./components/TransportBar.tsx";
@@ -69,8 +70,15 @@ function moodAt(pad: Pad): FeelingName | Pad {
   return at.pleasure === pad.pleasure && at.arousal === pad.arousal && at.dominance === pad.dominance ? name : pad;
 }
 
-/** The tracks that hold a value until their next keyframe. Activity goes first, because leaving work also changes the form. */
-const HELD_TRACKS: readonly TrackKind[] = ["activity", "form", "feeling", "spikiness", "gaze"];
+/** The tracks that hold a value until their next keyframe. Activity and form are not here, because each can change the other. */
+const HELD_TRACKS: readonly TrackKind[] = ["feeling", "spikiness", "gaze"];
+
+/** Unsaved work from before a link was opened, as an avatar of its own. The id comes from its content, so it is only added once. */
+function recovered(unsaved: CharacterProfile): CharacterProfile {
+  let sum = 0;
+  for (const char of JSON.stringify(unsaved)) sum = (sum * 31 + char.charCodeAt(0)) | 0;
+  return { ...unsaved, id: `unsaved-${(sum >>> 0).toString(36)}`, name: `${unsaved.name} (unsaved)`, builtIn: false };
+}
 
 const TAB_TITLES: Record<TabId, string> = {
   character: "Avatars",
@@ -82,20 +90,25 @@ const TAB_TITLES: Record<TabId, string> = {
 };
 
 export function App() {
-  const initialShare = useMemo(() => readShareFromHash(), []);
-  const initialSession = useMemo(() => (initialShare ? null : loadSession()), [initialShare]);
+  const share = useMemo(() => readShareFromHash(), []);
+  // After a reload the session goes on where it was, with what the link brought still in the lists.
+  const initialShare = useMemo(() => (linkWasOpened() ? null : share), [share]);
+  const storedSession = useMemo(() => loadSession(), []);
+  const initialSession = initialShare ? null : storedSession;
+  const leftBehind = initialShare && storedSession?.unsaved ? recovered(storedSession.unsaved) : null;
 
   // Collections. Something from a share link is marked built-in, so changing it makes a copy that is saved.
   const [customCharacters, setCustomCharacters] = useState<CharacterProfile[]>(() => {
     const stored = loadList(LS_CHARS, parseCharacter);
-    return initialShare ? [{ ...initialShare.character, id: SHARED_ID, builtIn: true }, ...stored] : stored;
+    if (leftBehind && !stored.some((c) => c.id === leftBehind.id)) stored.push(leftBehind);
+    return share ? [{ ...share.character, id: SHARED_ID, builtIn: true }, ...stored] : stored;
   });
 
   const [customPresets, setCustomPresets] = useState<NamedPreset[]>(() => loadList(LS_PRESETS, parseNamedPreset));
 
   const [customClips, setCustomClips] = useState<ChoreographyClip[]>(() => {
     const stored = loadList(LS_CLIPS, parseClip);
-    return initialShare?.clip ? [{ ...initialShare.clip, id: SHARED_ID, builtIn: true }, ...stored] : stored;
+    return share?.clip ? [{ ...share.clip, id: SHARED_ID, builtIn: true }, ...stored] : stored;
   });
 
   const characters = useMemo(() => [...BUILT_IN_CHARACTERS, ...customCharacters], [customCharacters]);
@@ -103,9 +116,11 @@ export function App() {
   const clips = useMemo(() => [...BUILT_IN_CLIPS, ...customClips], [customClips]);
 
   // Active character (editable draft overlay on active selection)
-  const [activeCharId, setActiveCharId] = useState<string>(() =>
-    initialShare ? SHARED_ID : (initialSession?.characterId ?? "builtin-visitor"),
-  );
+  const [activeCharId, setActiveCharId] = useState<string>(() => {
+    if (initialShare) return SHARED_ID;
+    const last = initialSession?.characterId;
+    return last && (last !== SHARED_ID || share) ? last : "builtin-visitor";
+  });
   const activeCharacterBase = characters.find((c) => c.id === activeCharId) ?? BUILT_IN_CHARACTERS[1];
   const [draftOverrides, setDraftOverrides] = useState<Partial<CharacterProfile>>(() => {
     if (!initialSession?.unsaved) return {};
@@ -134,14 +149,35 @@ export function App() {
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastId = useRef(0);
 
-  const showToast = useCallback((text: string, undo?: () => void) => {
-    setToast({ id: ++toastId.current, text, undo });
+  const showToast = useCallback((text: string, undo?: () => void, replacesDraft = false) => {
+    setToast({ id: ++toastId.current, text, undo, replacesDraft });
   }, []);
   const clearToast = useCallback(() => setToast(null), []);
 
   useEffect(() => {
-    if (hasShareHash() && !initialShare) showToast("That share link is damaged and could not be opened.");
-  }, [initialShare, showToast]);
+    if (hasShareHash() && !share) {
+      showToast("That share link is damaged and could not be opened.");
+      clearShareHash();
+    } else if (leftBehind) showToast(`Your unsaved changes are in your avatars as "${leftBehind.name}"`);
+    // Only what was found on opening matters here.
+  }, []);
+
+  // A link pasted into an open studio changes only the hash, which does not load the page.
+  useEffect(() => {
+    const onHashChange = () => {
+      if (hasShareHash()) window.location.reload();
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  // Once everything the link brought has been saved, the address bar no longer needs it.
+  const linkUsedUp = share !== null && ![...customCharacters, ...customClips].some((item) => item.id === SHARED_ID);
+  useEffect(() => {
+    if (!linkUsedUp) return;
+    clearShareHash();
+    markLinkOpened();
+  }, [linkUsedUp]);
 
   // Persist custom items
   useEffect(() => save(LS_CHARS, customCharacters.filter((c) => c.id !== SHARED_ID)), [customCharacters]);
@@ -153,11 +189,8 @@ export function App() {
   // `<Visi>` shows stills to people who ask for less motion. The studio starts that way too, and Play turns it back on.
   const [still, setStill] = useState(() => window.matchMedia(REDUCED_MOTION).matches);
 
-  // Looking at a shared avatar leaves the last session as it was.
   useEffect(() => {
-    if (activeCharId === SHARED_ID) return;
-    // Once the user has moved on from a link, a reload should bring back their work and not the link.
-    if (hasShareHash()) window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    markLinkOpened();
     saveSession({ characterId: activeCharId, unsaved: unsaved ? activeCharacter : null, tab: activeTab, framing });
   }, [activeCharId, unsaved, activeCharacter, activeTab, framing]);
 
@@ -244,6 +277,12 @@ export function App() {
       showCharacter(profile);
     };
   };
+  const editCount = useRef(0);
+  /** Called on every edit to the avatar. An Undo that would write over the edit is taken away. */
+  const noteEdit = () => {
+    editCount.current++;
+    setToast((shown) => (shown?.replacesDraft ? null : shown));
+  };
   lastStateRef.current = liveState;
 
   // Throttle recreating VisiStore when colours / followPointer / ballWhileWorking change
@@ -270,7 +309,6 @@ export function App() {
       setVisi(nextStore);
     }, 80);
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [coloursKey, followPointer, ballWhileWorking]);
 
   // Keep live countdown for held feelings
@@ -441,20 +479,27 @@ export function App() {
       const sorted = [...activeClip.keyframes].sort((a, b) => a.time - b.time);
       const past = sorted.filter((kf) => kf.time <= time + 0.005);
       firedRef.current = new Set(past.map((kf) => kf.id));
+      const uses = (track: TrackKind) => sorted.some((kf) => kf.track === track);
+
+      // Starting work books the ball and leaving it brings the figure back, so these two are replayed in order.
+      if (uses("activity")) visi.idle();
+      if (uses("form") && visi.state.activity !== "working") visi.form("figure");
+      const moves = past.filter((kf) => kf.track === "activity" || kf.track === "form");
+      moves.forEach(fireKeyframe);
+      const lastMove = moves.at(-1);
+      if (lastMove?.activity === "working" && ballWhileWorking && time - lastMove.time >= WORK_WAIT) visi.form("ball");
+
       for (const track of HELD_TRACKS) {
-        if (!sorted.some((kf) => kf.track === track)) continue;
+        if (!uses(track)) continue;
         const kf = past.findLast((k) => k.track === track);
         if (kf) fireKeyframe(kf);
-        else if (track === "activity") visi.idle();
         else if (track === "feeling") visi.feel(null);
         else if (track === "spikiness") visi.setSpikiness(ownSpikiness.current);
-        else if (track === "gaze") setGaze(null);
-        // Setting the form by hand would cancel the ball that working is about to gather into.
-        else if (visi.state.activity !== "working") visi.form("figure");
+        else setGaze(null);
       }
       for (const kf of past) if (kf.track === "accent" && time - kf.time < 0.08) fireKeyframe(kf);
     },
-    [activeClip, fireKeyframe, visi],
+    [activeClip, fireKeyframe, visi, ballWhileWorking],
   );
 
   const seekClip = useCallback(
@@ -527,17 +572,18 @@ export function App() {
     setActiveCharId(id);
     setDraftOverrides({});
     showCharacter(picked);
-    if (unsaved) showToast(`Left "${activeCharacter.name}" without saving`, undo);
+    if (unsaved) showToast(`Left "${activeCharacter.name}" without saving`, undo, true);
   };
 
   const handleRevert = () => {
     const undo = rememberCharacter();
     setDraftOverrides({});
     showCharacter(activeCharacterBase);
-    showToast(`Reverted "${activeCharacterBase.name}"`, undo);
+    showToast(`Reverted "${activeCharacterBase.name}"`, undo, true);
   };
 
   const handleUpdateActiveCharacter = (patch: Partial<CharacterProfile>) => {
+    noteEdit();
     setDraftOverrides((prev) => ({ ...prev, ...patch }));
     if (patch.head || patch.body) {
       visi.character({
@@ -575,6 +621,7 @@ export function App() {
             undo();
           }
         : undefined,
+      true,
     );
   };
 
@@ -589,14 +636,17 @@ export function App() {
       setDraftOverrides({});
       showCharacter(BUILT_IN_CHARACTERS[1]);
     }
+    const editsBefore = editCount.current;
     showToast(`Deleted "${removed.name}"`, () => {
       setCustomCharacters((prev) => prev.toSpliced(at, 0, removed));
-      undo();
+      // It comes back to the list either way. It only goes on stage if nothing has been edited since.
+      if (editCount.current === editsBefore) undo();
     });
   };
 
   /** Copies what the store now shows into the avatar being edited, after a preset or a state has been loaded. */
   const adoptFromStore = (given: { spikiness?: number; restingMood?: unknown }) => {
+    noteEdit();
     const { head, body, spikiness, restingMood } = visi.state;
     setDraftOverrides((prev) => ({
       ...prev,
@@ -653,10 +703,14 @@ export function App() {
     });
     showFigure();
     visi.feel(randomFeeling, { over: 0.45 });
-    showToast(`${fig ? fig : `${pair.head} + ${pair.body}`} · ${randomFeeling}`, () => {
+    const undo = () => {
       undoCharacter();
-      visiRef.current.feel(feelingBefore);
-    });
+      // A held feeling goes on for the time it had left.
+      const left = feelingBefore?.until ? (feelingBefore.until - Date.now()) / 1000 : undefined;
+      if (feelingBefore && (left === undefined || left > 0)) visiRef.current.feel(feelingBefore, { hold: left });
+      else visiRef.current.feel(null);
+    };
+    showToast(`${fig ? fig : `${pair.head} + ${pair.body}`} · ${randomFeeling}`, undo, true);
   };
 
   const handleCopyShareUrl = async () => {
@@ -678,6 +732,7 @@ export function App() {
     // The address bar is the fallback only. Left there after a copy, a reload would bring this moment back over newer work.
     try {
       window.history.replaceState(null, "", url);
+      markLinkOpened();
       showToast("Could not reach the clipboard. The link is in the address bar.");
     } catch {
       showToast("Could not copy the link.");
@@ -705,7 +760,7 @@ export function App() {
       else if (e.key === "?") setShowShortcuts(true);
       else if (e.key.toLowerCase() === "r") handleRandomize();
       else if (e.key.toLowerCase() === "p") openPhotoMode();
-      else if (e.code === "Space" && activeTab !== "timeline" && !(e.target as HTMLElement).closest("button, a")) {
+      else if (e.code === "Space" && activeTab !== "timeline" && !(e.target as HTMLElement).closest("button, a, input[type=color]")) {
         e.preventDefault();
         togglePlayOrStill();
       }
@@ -848,7 +903,7 @@ export function App() {
                 setActiveCharId(imp.id);
                 setDraftOverrides({});
                 showCharacter(imp);
-                showToast(`Imported "${imp.name}"`, unsaved ? undo : undefined);
+                showToast(`Imported "${imp.name}"`, unsaved ? undo : undefined, true);
               }}
               onRandomize={handleRandomize}
               onPreviewAngle={(nextGaze, nextFraming, nextForm) => {
@@ -985,9 +1040,9 @@ export function App() {
               onUpdateClip={(updated) => {
                 setCustomClips((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
               }}
-              onCreateClip={(created, keepPlayhead) => {
-                if (!keepPlayhead) rewindClip();
-                setCustomClips((prev) => [...prev, created]);
+              onCreateClip={(created, how) => {
+                if (!how?.keepPlayhead) rewindClip();
+                setCustomClips((prev) => [...prev.filter((c) => !how?.replacesShared || c.id !== SHARED_ID), created]);
                 setActiveClipId(created.id);
               }}
               onDeleteClip={(id) => {

@@ -20,7 +20,7 @@ import type { AccentName, Activity, FeelingName, Form } from "visi-react";
 import { ACCENT_NAMES, ACTIVITY_NAMES, FEELING_NAMES, TRACK_META } from "../../data/catalog.ts";
 import type { CharacterProfile, ChoreographyClip, ClipKeyframe, TrackKind } from "../../types.ts";
 import { SHARED_ID } from "../../types.ts";
-import { isTyping } from "../../engine/keyboard.ts";
+import { isOnSlider, isTyping } from "../../engine/keyboard.ts";
 import { newId, parseClip } from "../../engine/schema.ts";
 import { downloadJson, readJsonFile } from "../../engine/urlHash.ts";
 import { ScrubInput } from "../ScrubInput.tsx";
@@ -39,7 +39,7 @@ type TimelineTabProps = {
   currentTime: number;
   onSelectClip: (id: string) => void;
   onUpdateClip: (clip: ChoreographyClip) => void;
-  onCreateClip: (clip: ChoreographyClip, keepPlayhead?: boolean) => void;
+  onCreateClip: (clip: ChoreographyClip, how?: { keepPlayhead?: boolean; replacesShared?: boolean }) => void;
   onDeleteClip: (id: string) => void;
   isShared: boolean;
   onTogglePlay: () => void;
@@ -115,6 +115,7 @@ export function TimelineTab({
   const [redoStack, setRedoStack] = useState<ChoreographyClip[]>([]);
   const lastEdit = useRef({ field: "", at: 0 });
   const [drag, setDrag] = useState<{ id: string; startX: number; time: number; moved: boolean } | null>(null);
+  const [seekNext, setSeekNext] = useState<number | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const isEditable = !activeClip.builtIn;
@@ -147,13 +148,14 @@ export function TimelineTab({
   };
 
   const duplicateToEdit = () => {
-    onCreateClip({
+    const copy = {
       ...activeClip,
       id: newId("clip"),
       name: isShared ? activeClip.name : `${activeClip.name} (Edit)`,
       builtIn: false,
       keyframes: activeClip.keyframes.map((k) => ({ ...k, id: newId("kf") })),
-    });
+    };
+    onCreateClip(copy, { replacesShared: isShared });
     onToast(isShared ? `Saved "${activeClip.name}"` : "Duplicated clip for editing");
   };
 
@@ -178,7 +180,8 @@ export function TimelineTab({
   /** Changes the clip. Quick changes to the same `field`, such as a slider being dragged, are undone as one. */
   const editClip = (field: string, fn: (clip: ChoreographyClip) => ChoreographyClip) => {
     if (!isEditable) {
-      onCreateClip(fn({ ...activeClip, id: newId("clip"), name: `${activeClip.name} (Custom)`, builtIn: false }), true);
+      const name = isShared ? activeClip.name : `${activeClip.name} (Custom)`;
+      onCreateClip(fn({ ...activeClip, id: newId("clip"), name, builtIn: false }), { keepPlayhead: true, replacesShared: isShared });
       onToast("Editing your own copy of this clip");
       return;
     }
@@ -229,8 +232,15 @@ export function TimelineTab({
     if (!drag) return;
     setDrag(null);
     if (drag.moved && drag.time !== kf.time) updateKeyframe(kf.id, { time: drag.time });
-    onSeek(drag.moved ? drag.time : kf.time);
+    setSeekNext(drag.moved ? drag.time : kf.time);
   };
+
+  // `onSeek` reads the clip it was made with, so a seek that follows an edit waits for the edited clip.
+  useEffect(() => {
+    if (seekNext === null) return;
+    setSeekNext(null);
+    onSeek(seekNext);
+  }, [seekNext, onSeek]);
 
   // Keyboard shortcuts when Timeline tab is active
   useEffect(() => {
@@ -246,10 +256,12 @@ export function TimelineTab({
 
       if (e.code === "Space") {
         // Space on a focused button presses that button. A keyframe has nothing to press.
-        const button = (e.target as HTMLElement).closest("button, a");
+        const button = (e.target as HTMLElement).closest("button, a, input[type=color]");
         if (button && !button.classList.contains("timeline-keyframe")) return;
         e.preventDefault();
         onTogglePlay();
+      } else if (isOnSlider(e) && (e.key.startsWith("Arrow") || e.key === "Home" || e.key === "End")) {
+        return;
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
         onSeek(currentTime - (e.shiftKey ? 1 : 0.1));

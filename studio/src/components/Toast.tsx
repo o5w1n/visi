@@ -1,6 +1,12 @@
 import { useEffect } from "react";
 
-export type ToastMessage = { id: number; text: string; undo?: () => void };
+export type ToastMessage = {
+  id: number;
+  text: string;
+  undo?: () => void;
+  /** Undoing would put an earlier draft of the avatar back, so the next edit takes the offer away. */
+  replacesDraft?: boolean;
+};
 
 export function Toast({ message, onDone }: { message: ToastMessage | null; onDone: () => void }) {
   useEffect(() => {

@@ -72,6 +72,21 @@ const preset = z
   }, "That head does not fit that body")
   .refine((p) => Object.values(p).some((v) => v !== undefined), "The preset is empty");
 
+const wholeState = z
+  .object({
+    head: z.enum(HEAD_NAMES),
+    body: z.enum(BODY_NAMES),
+    restingMood: pad,
+    feeling: pad.extend({ until: z.number().nullable() }).nullable(),
+    activity,
+    form,
+    spikiness: unit,
+  })
+  .refine((s) => allowed(s.head, s.body), "That head does not fit that body");
+
+// The whole state goes first. As a preset it would pass with its extra parts taken off.
+const loadable = z.union([wholeState, preset]);
+
 const keyframe = z.object({
   id: z.string(),
   time: z.number().min(0),
@@ -115,7 +130,7 @@ const share = z.object({
 const presetEntry = z.object({
   name: z.string().trim().min(1),
   description: z.string().optional().catch(undefined),
-  preset,
+  preset: loadable,
 });
 
 let made = 0;
@@ -145,7 +160,7 @@ export function parseNamedPreset(raw: unknown): NamedPreset | null {
 export function parsePresetFile(raw: unknown, fallbackName: string): NamedPreset | null {
   const named = parseNamedPreset(raw);
   if (named) return { ...named, id: newId("preset") };
-  const bare = preset.safeParse(raw);
+  const bare = loadable.safeParse(raw);
   return bare.success ? { id: newId("preset"), name: fallbackName, preset: bare.data } : null;
 }
 
