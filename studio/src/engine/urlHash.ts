@@ -58,6 +58,9 @@ export async function copyToClipboard(text: string): Promise<boolean> {
 
 export const hasShareHash = () => window.location.hash.startsWith(SHARE_PREFIX);
 
+export const clearShareHash = () =>
+  window.history.replaceState(null, "", window.location.pathname + window.location.search);
+
 export function readShareFromHash(): SharePayload | null {
   return hasShareHash() ? decodeSharePayload(window.location.hash.slice(SHARE_PREFIX.length)) : null;
 }

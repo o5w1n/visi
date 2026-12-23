@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 
 type ModalProps = {
@@ -12,7 +12,8 @@ type ModalProps = {
 export function Modal({ title, maxWidth, onClose, children }: ModalProps) {
   const ref = useRef<HTMLDialogElement | null>(null);
 
-  useEffect(() => {
+  // A layout effect cleans up while the dialog is still on the page. Closed any later, it does not hand focus back.
+  useLayoutEffect(() => {
     const dialog = ref.current;
     dialog?.showModal();
     return () => dialog?.close();

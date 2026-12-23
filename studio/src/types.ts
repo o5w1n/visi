@@ -11,6 +11,7 @@ import type {
   Pad,
   Preset,
   Vec,
+  VisiState,
 } from "visi-react";
 import type { Params } from "@visi-core/data.ts";
 
@@ -39,7 +40,8 @@ export type NamedPreset = {
   name: string;
   description?: string;
   builtIn?: boolean;
-  preset: Preset;
+  /** A preset, or a whole state copied from `visi.state`. `visi.load` takes both. */
+  preset: Preset | VisiState;
 };
 
 export type TrackKind = "feeling" | "activity" | "accent" | "form" | "spikiness" | "gaze";

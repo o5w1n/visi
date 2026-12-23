@@ -43,6 +43,15 @@ type CharacterTabProps = {
   onToast: (msg: string) => void;
 };
 
+/** The colour half way between two six-digit hex colours. */
+function halfway(a: string, b: string): string {
+  const part = (at: number) =>
+    Math.round((parseInt(a.slice(at, at + 2), 16) + parseInt(b.slice(at, at + 2), 16)) / 2)
+      .toString(16)
+      .padStart(2, "0");
+  return `#${part(1)}${part(3)}${part(5)}`;
+}
+
 export function CharacterTab({
   characters,
   activeCharacter,
@@ -90,14 +99,21 @@ export function CharacterTab({
 
   const ownStops = activeCharacter.colours?.feelings?.[colourFeeling];
   const designedStops = defaultFeelingStops(colourFeeling);
-  // The library takes two or more colours. This editor shows three.
-  const feelingStops: [string, string, string] = ownStops
-    ? [ownStops[0], ownStops[Math.floor((ownStops.length - 1) / 2)], ownStops[ownStops.length - 1]]
-    : designedStops;
+  // The library takes two or more colours and this editor shows three, so an edit goes back to its own place in the list.
+  // A list of two has no middle: the one shown is what the library blends there, and it joins the list once it is changed.
+  const stops = ownStops ?? designedStops;
+  const middle = Math.floor((stops.length - 1) / 2);
+  const feelingStops: [string, string, string] = [
+    stops[0],
+    stops.length === 2 ? halfway(stops[0], stops[1]) : stops[middle],
+    stops[stops.length - 1],
+  ];
 
   const setFeelingStop = (index: 0 | 1 | 2, hex: string) => {
-    const nextStops: [string, string, string] = [...feelingStops];
-    nextStops[index] = hex;
+    const nextStops =
+      stops.length === 2 && index === 1
+        ? [stops[0], hex, stops[1]]
+        : stops.map((stop, i) => (i === [0, middle, stops.length - 1][index] ? hex : stop));
     updateColours({
       feelings: {
         ...(activeCharacter.colours?.feelings ?? {}),

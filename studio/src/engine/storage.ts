@@ -21,7 +21,13 @@ export function loadList<T>(name: string, parse: (item: unknown) => T | null): T
     if (!Array.isArray(list)) return [];
     const good = list.map(parse).filter((item): item is NonNullable<typeof item> => item !== null);
     // The list is written back without the damaged entries, so keep the original to recover from.
-    if (good.length < list.length) localStorage.setItem(`${name}-damaged`, raw);
+    if (good.length < list.length) {
+      try {
+        localStorage.setItem(`${name}-damaged`, raw);
+      } catch {
+        // No room for the copy. The good entries still have to be returned, or the empty list would be saved over them.
+      }
+    }
     return good;
   } catch {
     return [];
@@ -54,3 +60,29 @@ export function loadSession(): Session | null {
 }
 
 export const saveSession = (session: Session) => save(LS_SESSION, session);
+
+// Kept for this tab only, so a reload carries on with the user's work while the same link in a new tab opens afresh.
+const SS_LINK = "visi-studio-open-link";
+
+/** What a link brought that has not been saved yet. */
+type LinkParts = { avatar: boolean; clip: boolean };
+
+/** Notes that the link in the address bar has been opened in this tab, and what of it is still to be saved. */
+export function markLinkOpened(left: LinkParts) {
+  try {
+    sessionStorage.setItem(SS_LINK, JSON.stringify({ hash: window.location.hash, ...left }));
+  } catch {
+    // Storage is blocked. A reload opens the link again.
+  }
+}
+
+/** What is still to be saved from the link in the address bar, or null when this tab has not opened it before. */
+export function openedLink(): LinkParts | null {
+  try {
+    const noted = JSON.parse(sessionStorage.getItem(SS_LINK) ?? "null");
+    if (noted?.hash !== window.location.hash) return null;
+    return { avatar: noted.avatar === true, clip: noted.clip === true };
+  } catch {
+    return null;
+  }
+}
