@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { HelpCircle } from "lucide-react";
+import { HelpCircle, RotateCcw, Save } from "lucide-react";
 import {
   createVisi,
   useVisi,
@@ -21,10 +21,25 @@ import {
   BUILT_IN_CLIPS,
   BUILT_IN_PRESETS,
   FEELING_NAMES,
+  PAD_POINTS,
 } from "./data/catalog.ts";
-import type { CharacterProfile, ChoreographyClip, Framing, NamedPreset, PhotoSettings, TabId } from "./types.ts";
-import { buildShareUrl, copyToClipboard, readShareFromHash } from "./engine/urlHash.ts";
+import {
+  SHARED_ID,
+  type CharacterProfile,
+  type ChoreographyClip,
+  type ClipKeyframe,
+  type Framing,
+  type NamedPreset,
+  type PhotoSettings,
+  type TabId,
+  type TrackKind,
+} from "./types.ts";
+import { isTyping } from "./engine/keyboard.ts";
+import { newId, parseCharacter, parseClip, parseNamedPreset } from "./engine/schema.ts";
+import { loadList, loadSession, save, saveSession, TAB_IDS } from "./engine/storage.ts";
+import { buildShareUrl, copyToClipboard, hasShareHash, readShareFromHash } from "./engine/urlHash.ts";
 import { Stage } from "./components/Stage.tsx";
+import { Toast, type ToastMessage } from "./components/Toast.tsx";
 import { TransportBar } from "./components/TransportBar.tsx";
 import { PhotoMode } from "./components/PhotoMode.tsx";
 import { DocsModal, HelpModal, ShortcutsModal } from "./components/Modals.tsx";
@@ -39,16 +54,23 @@ const LS_CHARS = "visi-studio-custom-chars-v1";
 const LS_PRESETS = "visi-studio-custom-presets-v1";
 const LS_CLIPS = "visi-studio-custom-clips-v1";
 
-function loadStored<T>(key: string): T[] {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as T[]) : [];
-  } catch {
-    return [];
-  }
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+
+const EDITABLE = ["name", "head", "body", "spikiness", "restingMood", "colours", "params"] as const;
+
+/** Whether an avatar has been changed since it was picked. */
+const differs = (a: CharacterProfile, b: CharacterProfile) =>
+  EDITABLE.some((part) => JSON.stringify(a[part]) !== JSON.stringify(b[part]));
+
+/** A point as the name of the feeling that sits exactly on it, or the point itself. */
+function moodAt(pad: Pad): FeelingName | Pad {
+  const name = nearestFeeling(pad);
+  const at = PAD_POINTS[name];
+  return at.pleasure === pad.pleasure && at.arousal === pad.arousal && at.dominance === pad.dominance ? name : pad;
 }
+
+/** The tracks that hold a value until their next keyframe. Activity goes first, because leaving work also changes the form. */
+const HELD_TRACKS: readonly TrackKind[] = ["activity", "form", "feeling", "spikiness", "gaze"];
 
 const TAB_TITLES: Record<TabId, string> = {
   character: "Avatars",
@@ -61,31 +83,19 @@ const TAB_TITLES: Record<TabId, string> = {
 
 export function App() {
   const initialShare = useMemo(() => readShareFromHash(), []);
+  const initialSession = useMemo(() => (initialShare ? null : loadSession()), [initialShare]);
 
-  // Collections
+  // Collections. Something from a share link is marked built-in, so changing it makes a copy that is saved.
   const [customCharacters, setCustomCharacters] = useState<CharacterProfile[]>(() => {
-    const stored = loadStored<CharacterProfile>(LS_CHARS);
-    if (initialShare?.character) {
-      return [
-        {
-          ...initialShare.character,
-          id: "shared-url-char",
-          builtIn: false,
-        },
-        ...stored,
-      ];
-    }
-    return stored;
+    const stored = loadList(LS_CHARS, parseCharacter);
+    return initialShare ? [{ ...initialShare.character, id: SHARED_ID, builtIn: true }, ...stored] : stored;
   });
 
-  const [customPresets, setCustomPresets] = useState<NamedPreset[]>(() => loadStored<NamedPreset>(LS_PRESETS));
+  const [customPresets, setCustomPresets] = useState<NamedPreset[]>(() => loadList(LS_PRESETS, parseNamedPreset));
 
   const [customClips, setCustomClips] = useState<ChoreographyClip[]>(() => {
-    const stored = loadStored<ChoreographyClip>(LS_CLIPS);
-    if (initialShare?.clip) {
-      return [{ ...initialShare.clip, id: "shared-url-clip", builtIn: false }, ...stored];
-    }
-    return stored;
+    const stored = loadList(LS_CLIPS, parseClip);
+    return initialShare?.clip ? [{ ...initialShare.clip, id: SHARED_ID, builtIn: true }, ...stored] : stored;
   });
 
   const characters = useMemo(() => [...BUILT_IN_CHARACTERS, ...customCharacters], [customCharacters]);
@@ -94,19 +104,26 @@ export function App() {
 
   // Active character (editable draft overlay on active selection)
   const [activeCharId, setActiveCharId] = useState<string>(() =>
-    initialShare?.character ? "shared-url-char" : "builtin-visitor",
+    initialShare ? SHARED_ID : (initialSession?.characterId ?? "builtin-visitor"),
   );
   const activeCharacterBase = characters.find((c) => c.id === activeCharId) ?? BUILT_IN_CHARACTERS[1];
-  const [draftOverrides, setDraftOverrides] = useState<Partial<CharacterProfile>>({});
+  const [draftOverrides, setDraftOverrides] = useState<Partial<CharacterProfile>>(() => {
+    if (!initialSession?.unsaved) return {};
+    const { name, figure, head, body, spikiness, restingMood, colours, params } = initialSession.unsaved;
+    return { name, figure, head, body, spikiness, restingMood, colours, params };
+  });
   const activeCharacter: CharacterProfile = useMemo(
     () => ({ ...activeCharacterBase, ...draftOverrides }),
     [activeCharacterBase, draftOverrides],
   );
+  const unsaved = useMemo(() => differs(activeCharacter, activeCharacterBase), [activeCharacter, activeCharacterBase]);
+  const isShared = activeCharacterBase.id === SHARED_ID;
 
   // Navigation & overlays
-  const [activeTab, setActiveTab] = useState<TabId>("character");
+  const [activeTab, setActiveTab] = useState<TabId>(initialSession?.tab ?? "character");
   const drawerScrollRef = useRef<HTMLDivElement | null>(null);
   const [photoMode, setPhotoMode] = useState(false);
+  const [editingCharacter, setEditingCharacter] = useState(false);
 
   useEffect(() => {
     if (drawerScrollRef.current) drawerScrollRef.current.scrollTop = 0;
@@ -114,46 +131,36 @@ export function App() {
   const [showHelp, setShowHelp] = useState(false);
   const [showDocs, setShowDocs] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const toastId = useRef(0);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
+  const showToast = useCallback((text: string, undo?: () => void) => {
+    setToast({ id: ++toastId.current, text, undo });
   }, []);
+  const clearToast = useCallback(() => setToast(null), []);
 
   useEffect(() => {
-    if (!toast) return;
-    const id = setTimeout(() => setToast(null), 2400);
-    return () => clearTimeout(id);
-  }, [toast]);
+    if (hasShareHash() && !initialShare) showToast("That share link is damaged and could not be opened.");
+  }, [initialShare, showToast]);
 
   // Persist custom items
-  useEffect(() => {
-    try {
-      localStorage.setItem(LS_CHARS, JSON.stringify(customCharacters.filter((c) => c.id !== "shared-url-char")));
-    } catch {
-      // ignore quota
-    }
-  }, [customCharacters]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(LS_PRESETS, JSON.stringify(customPresets));
-    } catch {
-      // ignore
-    }
-  }, [customPresets]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(LS_CLIPS, JSON.stringify(customClips.filter((c) => c.id !== "shared-url-clip")));
-    } catch {
-      // ignore
-    }
-  }, [customClips]);
+  useEffect(() => save(LS_CHARS, customCharacters.filter((c) => c.id !== SHARED_ID)), [customCharacters]);
+  useEffect(() => save(LS_PRESETS, customPresets), [customPresets]);
+  useEffect(() => save(LS_CLIPS, customClips.filter((c) => c.id !== SHARED_ID)), [customClips]);
 
   // View & store options
-  const [framing, setFraming] = useState<Framing>(initialShare?.framing ?? "bust");
-  const [still, setStill] = useState(false);
+  const [framing, setFraming] = useState<Framing>(initialShare?.framing ?? initialSession?.framing ?? "bust");
+  // `<Visi>` shows stills to people who ask for less motion. The studio starts that way too, and Play turns it back on.
+  const [still, setStill] = useState(() => window.matchMedia(REDUCED_MOTION).matches);
+
+  // Looking at a shared avatar leaves the last session as it was.
+  useEffect(() => {
+    if (activeCharId === SHARED_ID) return;
+    // Once the user has moved on from a link, a reload should bring back their work and not the link.
+    if (hasShareHash()) window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    saveSession({ characterId: activeCharId, unsaved: unsaved ? activeCharacter : null, tab: activeTab, framing });
+  }, [activeCharId, unsaved, activeCharacter, activeTab, framing]);
+
   const [followPointer, setFollowPointer] = useState(true);
   const [ballWhileWorking, setBallWhileWorking] = useState(true);
   const [gaze, setGaze] = useState<Vec | null>(initialShare?.gaze ?? null);
@@ -212,6 +219,31 @@ export function App() {
   });
 
   const liveState = useVisi(visi);
+  const visiRef = useRef(visi);
+  visiRef.current = visi;
+
+  /** A ball looks the same for every avatar, so a new one is shown as a figure unless work is what made the ball. */
+  const showFigure = () => {
+    const { form, activity } = visiRef.current.state;
+    if (form === "ball" && activity !== "working") visiRef.current.form("figure");
+  };
+
+  const showCharacter = (profile: CharacterProfile) => {
+    showFigure();
+    visiRef.current.character({ head: profile.head, body: profile.body });
+    visiRef.current.setSpikiness(profile.spikiness);
+    visiRef.current.setRestingMood(profile.restingMood);
+  };
+
+  /** The way back to the avatar on stage now, with its unsaved changes. */
+  const rememberCharacter = () => {
+    const [id, draft, profile] = [activeCharId, draftOverrides, activeCharacter];
+    return () => {
+      setActiveCharId(id);
+      setDraftOverrides(draft);
+      showCharacter(profile);
+    };
+  };
   lastStateRef.current = liveState;
 
   // Throttle recreating VisiStore when colours / followPointer / ballWhileWorking change
@@ -260,95 +292,99 @@ export function App() {
 
   // Voice driver (auto / manual / synth / live mic)
   const [voiceMode, setVoiceMode] = useState<VoiceMode>("auto");
-  const [voiceLevel, setVoiceLevel] = useState(0);
+  const [voiceLevel, setVoiceLevel] = useState(0.5);
+  // The synth and the microphone set this on every frame. As React state it would restart their own effect each time.
+  const voiceNow = useRef(0);
+
+  // A change of activity hands the voice back to the figure, so the level is given again after one.
+  useEffect(() => {
+    if (voiceMode !== "manual") return;
+    voiceNow.current = voiceLevel;
+    visi.voice(voiceLevel);
+  }, [voiceMode, voiceLevel, visi, liveState.activity]);
 
   useEffect(() => {
-    if (voiceMode === "auto") {
-      visi.voice(null);
-      setVoiceLevel(0);
-      return;
-    }
-    if (voiceMode === "manual") {
-      visi.voice(voiceLevel);
-      return;
-    }
+    if (voiceMode === "manual") return () => visi.voice(null);
+    if (voiceMode === "auto") return;
+
+    let raf = 0;
+    let stopped = false;
+    let stream: MediaStream | null = null;
+    let audioCtx: AudioContext | null = null;
+    const follow = (levelAt: (now: number) => number) => {
+      const step = (now: number) => {
+        voiceNow.current = Math.min(1, Math.max(0, levelAt(now)));
+        visi.voice(voiceNow.current);
+        raf = requestAnimationFrame(step);
+      };
+      raf = requestAnimationFrame(step);
+    };
+
     if (voiceMode === "synth") {
-      let raf = 0;
       const start = performance.now();
-      const loop = (now: number) => {
+      follow((now) => {
         const t = (now - start) / 1000;
         // Organic syllable-like loudness envelope
         const phrase = Math.sin(t * 2.1) > -0.35 ? 1 : 0.15;
-        const syll = 0.5 + 0.5 * Math.sin(t * 14.5 + Math.sin(t * 4.3));
-        const lvl = Math.min(1, Math.max(0, phrase * (0.2 + 0.78 * syll)));
-        visi.voice(lvl);
-        setVoiceLevel(lvl);
-        raf = requestAnimationFrame(loop);
-      };
-      raf = requestAnimationFrame(loop);
-      return () => {
-        cancelAnimationFrame(raf);
-        visi.voice(null);
-      };
-    }
-    if (voiceMode === "mic") {
-      let stopped = false;
-      let stream: MediaStream | null = null;
-      let audioCtx: AudioContext | null = null;
-      let raf = 0;
-      navigator.mediaDevices
-        ?.getUserMedia({ audio: true })
-        .then((s) => {
-          if (stopped) {
-            s.getTracks().forEach((tr) => tr.stop());
-            return;
-          }
-          stream = s;
-          audioCtx = new AudioContext();
-          const analyser = audioCtx.createAnalyser();
-          analyser.fftSize = 256;
-          audioCtx.createMediaStreamSource(s).connect(analyser);
-          const data = new Uint8Array(analyser.frequencyBinCount);
-          const measure = () => {
-            if (stopped) return;
-            analyser.getByteTimeDomainData(data);
-            let sum = 0;
-            for (let i = 0; i < data.length; i++) {
-              const v = (data[i] - 128) / 128;
-              sum += v * v;
-            }
-            const rms = Math.sqrt(sum / data.length);
-            const lvl = Math.min(1, rms * 5.5);
-            visi.voice(lvl);
-            setVoiceLevel(lvl);
-            raf = requestAnimationFrame(measure);
-          };
-          raf = requestAnimationFrame(measure);
-        })
-        .catch(() => {
-          showToast("Microphone permission unavailable.");
-          setVoiceMode("auto");
+        const syllable = 0.5 + 0.5 * Math.sin(t * 14.5 + Math.sin(t * 4.3));
+        return phrase * (0.2 + 0.78 * syllable);
+      });
+    } else {
+      const listen = async () => {
+        // Browsers leave mediaDevices out on pages that are not served securely.
+        if (!navigator.mediaDevices) throw new Error("no microphone access");
+        const opened = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (stopped) {
+          opened.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        stream = opened;
+        audioCtx = new AudioContext();
+        const analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        audioCtx.createMediaStreamSource(opened).connect(analyser);
+        const data = new Uint8Array(analyser.frequencyBinCount);
+        follow(() => {
+          analyser.getByteTimeDomainData(data);
+          let sum = 0;
+          for (const sample of data) sum += ((sample - 128) / 128) ** 2;
+          return Math.sqrt(sum / data.length) * 5.5;
         });
-
-      return () => {
-        stopped = true;
-        cancelAnimationFrame(raf);
-        stream?.getTracks().forEach((tr) => tr.stop());
-        audioCtx?.close().catch(() => {});
-        visi.voice(null);
       };
+      listen().catch(() => {
+        if (stopped) return;
+        showToast("The microphone is not available. Check the browser's permission for this page.");
+        setVoiceMode("auto");
+      });
     }
-  }, [voiceMode, voiceLevel, visi, showToast]);
+
+    return () => {
+      stopped = true;
+      cancelAnimationFrame(raf);
+      stream?.getTracks().forEach((track) => track.stop());
+      audioCtx?.close().catch(() => {});
+      voiceNow.current = 0;
+      visi.voice(null);
+    };
+  }, [voiceMode, visi, showToast]);
 
   // Choreography Timeline playback engine
   const [activeClipId, setActiveClipId] = useState<string>(() =>
-    initialShare?.clip ? "shared-url-clip" : BUILT_IN_CLIPS[0].id,
+    initialShare?.clip ? SHARED_ID : BUILT_IN_CLIPS[0].id,
   );
   const activeClip = clips.find((c) => c.id === activeClipId) ?? BUILT_IN_CLIPS[0];
   const [clipPlaying, setClipPlaying] = useState(false);
   const [clipLoop, setClipLoop] = useState(true);
   const [clipSpeed, setClipSpeed] = useState(1);
-  const [clipTime, setClipTime] = useState(0);
+  const [clipTime, setClipTimeShown] = useState(0);
+  // The playback loop reads and writes this one, so a seek while playing moves the clip.
+  const clipTimeRef = useRef(0);
+  const setClipTime = useCallback((time: number) => {
+    clipTimeRef.current = time;
+    setClipTimeShown(time);
+  }, []);
+  const ownSpikiness = useRef(activeCharacter.spikiness);
+  ownSpikiness.current = activeCharacter.spikiness;
   const firedRef = useRef<Set<string>>(new Set());
 
   const applyActivity = useCallback(
@@ -366,7 +402,7 @@ export function App() {
   );
 
   const fireKeyframe = useCallback(
-    (kf: ChoreographyClip["keyframes"][number]) => {
+    (kf: ClipKeyframe) => {
       switch (kf.track) {
         case "feeling":
           visi.feel(kf.feeling ?? null, kf.feelingOver ? { over: kf.feelingOver } : undefined);
@@ -387,10 +423,8 @@ export function App() {
           if (kf.form) visi.form(kf.form);
           break;
         case "spikiness":
-          if (kf.spikiness !== undefined) {
-            visi.setSpikiness(kf.spikiness);
-            setDraftOverrides((prev) => ({ ...prev, spikiness: kf.spikiness }));
-          }
+          // Only on stage. The avatar being edited keeps its own.
+          if (kf.spikiness !== undefined) visi.setSpikiness(kf.spikiness);
           break;
         case "gaze":
           setActiveDomTarget(null);
@@ -401,61 +435,83 @@ export function App() {
     [visi, applyActivity],
   );
 
-  // Seek applies cumulative state up to `targetTime`
+  /** Puts the stage where the clip has it at `time`. A track with no keyframe yet goes back to how the avatar rests. */
+  const showClipAt = useCallback(
+    (time: number) => {
+      const sorted = [...activeClip.keyframes].sort((a, b) => a.time - b.time);
+      const past = sorted.filter((kf) => kf.time <= time + 0.005);
+      firedRef.current = new Set(past.map((kf) => kf.id));
+      for (const track of HELD_TRACKS) {
+        if (!sorted.some((kf) => kf.track === track)) continue;
+        const kf = past.findLast((k) => k.track === track);
+        if (kf) fireKeyframe(kf);
+        else if (track === "activity") visi.idle();
+        else if (track === "feeling") visi.feel(null);
+        else if (track === "spikiness") visi.setSpikiness(ownSpikiness.current);
+        else if (track === "gaze") setGaze(null);
+        // Setting the form by hand would cancel the ball that working is about to gather into.
+        else if (visi.state.activity !== "working") visi.form("figure");
+      }
+      for (const kf of past) if (kf.track === "accent" && time - kf.time < 0.08) fireKeyframe(kf);
+    },
+    [activeClip, fireKeyframe, visi],
+  );
+
   const seekClip = useCallback(
     (targetTime: number) => {
-      const clamped = Math.max(0, Math.min(activeClip.duration, targetTime));
-      setClipTime(clamped);
-      const sorted = [...activeClip.keyframes].sort((a, b) => a.time - b.time);
-      const nextFired = new Set<string>();
-      for (const kf of sorted) {
-        if (kf.time <= clamped + 0.005) {
-          nextFired.add(kf.id);
-          if (kf.track !== "accent" || Math.abs(kf.time - clamped) < 0.08) {
-            fireKeyframe(kf);
-          }
-        }
-      }
-      firedRef.current = nextFired;
+      const time = Math.max(0, Math.min(activeClip.duration, targetTime));
+      setClipTime(time);
+      showClipAt(time);
     },
-    [activeClip, fireKeyframe],
+    [activeClip.duration, setClipTime, showClipAt],
   );
+
+  const playClip = () => {
+    const at = clipTimeRef.current;
+    if (at < 0.01 || at >= activeClip.duration - 0.05) seekClip(0);
+    setStill(false);
+    setClipPlaying(true);
+  };
+
+  /** Stops and rewinds, and gives the avatar back the spikes the clip may have changed. */
+  const rewindClip = () => {
+    setClipPlaying(false);
+    setClipTime(0);
+    firedRef.current.clear();
+    visiRef.current.setSpikiness(ownSpikiness.current);
+  };
 
   useEffect(() => {
     if (!clipPlaying) return;
-    setStill(false);
     let raf = 0;
     let last = performance.now();
-    let t = clipTime;
     const sorted = [...activeClip.keyframes].sort((a, b) => a.time - b.time);
 
     const step = (now: number) => {
-      const dt = Math.min((now - last) / 1000, 0.1) * clipSpeed;
+      const t = clipTimeRef.current + Math.min(Math.max(0, now - last) / 1000, 0.1) * clipSpeed;
       last = now;
-      t += dt;
       if (t >= activeClip.duration) {
-        if (clipLoop) {
-          t = 0;
-          firedRef.current.clear();
-        } else {
+        if (!clipLoop) {
           setClipTime(activeClip.duration);
           setClipPlaying(false);
+          visi.setSpikiness(ownSpikiness.current);
           return;
         }
-      }
-      for (const kf of sorted) {
-        if (kf.time <= t && !firedRef.current.has(kf.id)) {
-          firedRef.current.add(kf.id);
-          fireKeyframe(kf);
+        seekClip(0);
+      } else {
+        for (const kf of sorted) {
+          if (kf.time <= t && !firedRef.current.has(kf.id)) {
+            firedRef.current.add(kf.id);
+            fireKeyframe(kf);
+          }
         }
+        setClipTime(t);
       }
-      setClipTime(t);
       raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clipPlaying, clipSpeed, clipLoop, activeClip]);
+  }, [clipPlaying, clipSpeed, clipLoop, activeClip, fireKeyframe, seekClip, setClipTime, visi]);
 
   // Derived active feeling info
   const currentPad: Pad = liveState.feeling ?? liveState.restingMood;
@@ -466,12 +522,19 @@ export function App() {
   // Handlers
   const handleSelectCharacter = (id: string) => {
     const picked = characters.find((c) => c.id === id);
-    if (!picked) return;
+    if (!picked || id === activeCharId) return;
+    const undo = rememberCharacter();
     setActiveCharId(id);
     setDraftOverrides({});
-    visi.character({ head: picked.head, body: picked.body });
-    visi.setSpikiness(picked.spikiness);
-    visi.setRestingMood(picked.restingMood);
+    showCharacter(picked);
+    if (unsaved) showToast(`Left "${activeCharacter.name}" without saving`, undo);
+  };
+
+  const handleRevert = () => {
+    const undo = rememberCharacter();
+    setDraftOverrides({});
+    showCharacter(activeCharacterBase);
+    showToast(`Reverted "${activeCharacterBase.name}"`, undo);
   };
 
   const handleUpdateActiveCharacter = (patch: Partial<CharacterProfile>) => {
@@ -487,26 +550,62 @@ export function App() {
   };
 
   const handleSaveCharacter = (profile: CharacterProfile, asNew = false) => {
+    const undo = rememberCharacter();
+    const copies = asNew || Boolean(profile.builtIn);
+    const name = profile.name.trim() || "Custom Visi";
     const clean: CharacterProfile = {
       ...profile,
       builtIn: false,
-      id: asNew || profile.builtIn ? `custom-${Date.now()}` : profile.id,
-      name: profile.name.trim() || "Custom Visi",
+      id: copies ? newId("custom") : profile.id,
+      name: BUILT_IN_CHARACTERS.some((c) => c.name === name) ? `${name} (custom)` : name,
     };
     setCustomCharacters((prev) => {
-      const exists = prev.some((c) => c.id === clean.id);
-      return exists ? prev.map((c) => (c.id === clean.id ? clean : c)) : [...prev, clean];
+      if (!copies) return prev.map((c) => (c.id === clean.id ? clean : c));
+      // Once saved, the avatar from the link has a permanent copy in its place.
+      return [...prev.filter((c) => asNew || c.id !== profile.id), clean];
     });
     setActiveCharId(clean.id);
     setDraftOverrides({});
+    showCharacter(clean);
+    showToast(
+      `Saved "${clean.name}"`,
+      asNew && unsaved
+        ? () => {
+            setCustomCharacters((prev) => prev.filter((c) => c.id !== clean.id));
+            undo();
+          }
+        : undefined,
+    );
   };
 
   const handleDeleteCharacter = (id: string) => {
+    const at = customCharacters.findIndex((c) => c.id === id);
+    if (at < 0) return;
+    const removed = customCharacters[at];
+    const undo = rememberCharacter();
     setCustomCharacters((prev) => prev.filter((c) => c.id !== id));
     if (activeCharId === id) {
-      handleSelectCharacter(BUILT_IN_CHARACTERS[1].id);
+      setActiveCharId(BUILT_IN_CHARACTERS[1].id);
+      setDraftOverrides({});
+      showCharacter(BUILT_IN_CHARACTERS[1]);
     }
-    showToast("Character deleted");
+    showToast(`Deleted "${removed.name}"`, () => {
+      setCustomCharacters((prev) => prev.toSpliced(at, 0, removed));
+      undo();
+    });
+  };
+
+  /** Copies what the store now shows into the avatar being edited, after a preset or a state has been loaded. */
+  const adoptFromStore = (given: { spikiness?: number; restingMood?: unknown }) => {
+    const { head, body, spikiness, restingMood } = visi.state;
+    setDraftOverrides((prev) => ({
+      ...prev,
+      head,
+      body,
+      figure: figureName({ head, body }) ?? undefined,
+      ...(given.spikiness !== undefined && { spikiness }),
+      ...(given.restingMood !== undefined && { restingMood: moodAt(restingMood) }),
+    }));
   };
 
   const handleFeelNamed = (name: FeelingName) => {
@@ -540,6 +639,8 @@ export function App() {
   };
 
   const handleRandomize = () => {
+    const undoCharacter = rememberCharacter();
+    const feelingBefore = visi.state.feeling;
     const pair = randomPair({ head: activeCharacter.head, body: activeCharacter.body });
     const fig = figureName(pair);
     const randomFeeling = FEELING_NAMES[Math.floor(Math.random() * FEELING_NAMES.length)];
@@ -550,8 +651,12 @@ export function App() {
       figure: fig ?? undefined,
       spikiness: randomSpike,
     });
+    showFigure();
     visi.feel(randomFeeling, { over: 0.45 });
-    showToast(`${fig ? fig : `${pair.head} + ${pair.body}`} · ${randomFeeling}`);
+    showToast(`${fig ? fig : `${pair.head} + ${pair.body}`} · ${randomFeeling}`, () => {
+      undoCharacter();
+      visiRef.current.feel(feelingBefore);
+    });
   };
 
   const handleCopyShareUrl = async () => {
@@ -564,16 +669,50 @@ export function App() {
       form: liveState.form,
       framing,
       gaze,
-      clip: !activeClip.builtIn ? activeClip : undefined,
+      clip: !activeClip.builtIn || activeClip.id === SHARED_ID ? activeClip : undefined,
     });
-    try {
-      if (url.startsWith("http")) window.history.replaceState(null, "", url);
-    } catch {
-      // ignore in opaque-origin sandboxed iframes
+    if (await copyToClipboard(url)) {
+      showToast("Link copied");
+      return;
     }
-    const ok = await copyToClipboard(url);
-    showToast(ok ? "Shareable link copied to clipboard!" : "Updated URL hash for sharing!");
+    // The address bar is the fallback only. Left there after a copy, a reload would bring this moment back over newer work.
+    try {
+      window.history.replaceState(null, "", url);
+      showToast("Could not reach the clipboard. The link is in the address bar.");
+    } catch {
+      showToast("Could not copy the link.");
+    }
   };
+
+  const openPhotoMode = () => {
+    setPhotoSettings((prev) => ({ ...prev, framing }));
+    setPhotoMode(true);
+  };
+
+  const togglePlayOrStill = () => {
+    if (clipPlaying) setClipPlaying(false);
+    else if (activeTab === "timeline") playClip();
+    else setStill((now) => !now);
+  };
+
+  // Shortcuts that work on every tab. The Clips tab adds its own, and handles Space there.
+  useEffect(() => {
+    if (photoMode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isTyping(e) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      const tab = TAB_IDS[Number(e.key) - 1];
+      if (tab) setActiveTab(tab);
+      else if (e.key === "?") setShowShortcuts(true);
+      else if (e.key.toLowerCase() === "r") handleRandomize();
+      else if (e.key.toLowerCase() === "p") openPhotoMode();
+      else if (e.code === "Space" && activeTab !== "timeline" && !(e.target as HTMLElement).closest("button, a")) {
+        e.preventDefault();
+        togglePlayOrStill();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
 
   // Mobile vertical split resize handle
   const [mobileStageVh, setMobileStageVh] = useState(42);
@@ -586,9 +725,11 @@ export function App() {
     const onUp = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
   };
 
   if (photoMode) {
@@ -601,6 +742,7 @@ export function App() {
           activeFeelingName={activeFeelingName}
           activity={liveState.activity}
           form={liveState.form}
+          spikiness={liveState.spikiness}
           gaze={gaze}
           still={still}
           settings={photoSettings}
@@ -613,7 +755,7 @@ export function App() {
           onExit={() => setPhotoMode(false)}
           onToast={showToast}
         />
-        {toast && <div className="toast">{toast}</div>}
+        <Toast message={toast} onDone={clearToast} />
       </>
     );
   }
@@ -638,10 +780,7 @@ export function App() {
         canvasRefOut={stageCanvasRef}
         onGazeChange={setGaze}
         onSelectDomTarget={setActiveDomTarget}
-        onOpenPhotoMode={() => {
-          setPhotoSettings((prev) => ({ ...prev, framing }));
-          setPhotoMode(true);
-        }}
+        onOpenPhotoMode={openPhotoMode}
         onOpenDocs={() => setShowDocs(true)}
         onRandomizeCharacter={handleRandomize}
       />
@@ -675,6 +814,21 @@ export function App() {
                 </button>
               </div>
             </div>
+            {(unsaved || isShared) && (
+              <div className="unsaved-bar">
+                <span>{isShared ? "From a shared link" : "Unsaved changes"}</span>
+                {unsaved && (
+                  <button type="button" className="btn btn-sm" onClick={handleRevert}>
+                    <RotateCcw size={12} />
+                    Revert
+                  </button>
+                )}
+                <button type="button" className="btn btn-sm btn-primary" onClick={() => handleSaveCharacter(activeCharacter)}>
+                  <Save size={12} />
+                  {activeCharacterBase.builtIn && !isShared ? "Save as new" : "Save"}
+                </button>
+              </div>
+            )}
           </div>
 
           {activeTab === "character" && (
@@ -689,12 +843,12 @@ export function App() {
               onSaveCharacter={handleSaveCharacter}
               onDeleteCharacter={handleDeleteCharacter}
               onImportCharacter={(imp) => {
+                const undo = rememberCharacter();
                 setCustomCharacters((prev) => [...prev, imp]);
                 setActiveCharId(imp.id);
                 setDraftOverrides({});
-                visi.character({ head: imp.head, body: imp.body });
-                visi.setSpikiness(imp.spikiness);
-                visi.setRestingMood(imp.restingMood);
+                showCharacter(imp);
+                showToast(`Imported "${imp.name}"`, unsaved ? undo : undefined);
               }}
               onRandomize={handleRandomize}
               onPreviewAngle={(nextGaze, nextFraming, nextForm) => {
@@ -704,6 +858,9 @@ export function App() {
                 visi.form(nextForm);
               }}
               onPreviewFeeling={handleFeelNamed}
+              editing={editingCharacter}
+              unsaved={unsaved}
+              onEditingChange={setEditingCharacter}
               onToast={showToast}
             />
           )}
@@ -768,6 +925,7 @@ export function App() {
               ballWhileWorking={ballWhileWorking}
               voiceMode={voiceMode}
               voiceLevel={voiceLevel}
+              voiceNow={voiceNow}
               presets={presets}
               onSetActivity={applyActivity}
               onBallWhileWorkingChange={setBallWhileWorking}
@@ -778,9 +936,7 @@ export function App() {
               onLoadPreset={(item) => {
                 try {
                   visi.load(item.preset);
-                  if (item.preset.spikiness !== undefined) {
-                    setDraftOverrides((prev) => ({ ...prev, spikiness: item.preset.spikiness }));
-                  }
+                  adoptFromStore(item.preset);
                   showToast(`Loaded "${item.name}"`);
                 } catch (err) {
                   showToast(err instanceof Error ? err.message : "Could not load preset");
@@ -788,7 +944,7 @@ export function App() {
               }}
               onSaveCurrentPreset={(name) => {
                 const saved: NamedPreset = {
-                  id: `preset-${Date.now()}`,
+                  id: newId("preset"),
                   name,
                   preset: {
                     feeling: isAtRestingMood ? activeFeelingName : currentPad,
@@ -802,8 +958,10 @@ export function App() {
                 showToast(`Saved preset "${name}"`);
               }}
               onDeletePreset={(id) => {
+                const at = customPresets.findIndex((p) => p.id === id);
+                const removed = customPresets[at];
                 setCustomPresets((prev) => prev.filter((p) => p.id !== id));
-                showToast("Preset deleted");
+                showToast(`Deleted "${removed.name}"`, () => setCustomPresets((prev) => prev.toSpliced(at, 0, removed)));
               }}
               onImportPreset={(item) => setCustomPresets((prev) => [...prev, item])}
               onToast={showToast}
@@ -819,33 +977,31 @@ export function App() {
               loop={clipLoop}
               speed={clipSpeed}
               currentTime={clipTime}
+              isShared={activeClip.id === SHARED_ID}
               onSelectClip={(id) => {
-                setClipPlaying(false);
+                rewindClip();
                 setActiveClipId(id);
-                setClipTime(0);
-                firedRef.current.clear();
               }}
               onUpdateClip={(updated) => {
                 setCustomClips((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
               }}
-              onCreateClip={(created) => {
+              onCreateClip={(created, keepPlayhead) => {
+                if (!keepPlayhead) rewindClip();
                 setCustomClips((prev) => [...prev, created]);
                 setActiveClipId(created.id);
-                setClipTime(0);
-                firedRef.current.clear();
               }}
               onDeleteClip={(id) => {
-                setClipPlaying(false);
+                const at = customClips.findIndex((c) => c.id === id);
+                const removed = customClips[at];
+                rewindClip();
                 setCustomClips((prev) => prev.filter((c) => c.id !== id));
                 setActiveClipId(BUILT_IN_CLIPS[0].id);
+                showToast(`Deleted "${removed.name}"`, () => {
+                  setCustomClips((prev) => prev.toSpliced(at, 0, removed));
+                  setActiveClipId(id);
+                });
               }}
-              onTogglePlay={() => {
-                if (!clipPlaying && clipTime >= activeClip.duration - 0.05) {
-                  firedRef.current.clear();
-                  setClipTime(0);
-                }
-                setClipPlaying((p) => !p);
-              }}
+              onTogglePlay={togglePlayOrStill}
               onSeek={seekClip}
               onToggleLoop={() => setClipLoop((l) => !l)}
               onSpeedChange={setClipSpeed}
@@ -871,25 +1027,25 @@ export function App() {
               gaze={gaze}
               still={still}
               onCopyShareUrl={handleCopyShareUrl}
+              onImportLibrary={(library) => {
+                setCustomCharacters((prev) => [...prev, ...library.characters]);
+                setCustomPresets((prev) => [...prev, ...library.presets]);
+                setCustomClips((prev) => [...prev, ...library.clips]);
+                showToast(
+                  `Added ${library.characters.length} avatars, ${library.presets.length} presets, ${library.clips.length} clips`,
+                );
+              }}
               onLoadStateJson={(jsonText) => {
                 try {
                   const parsed = JSON.parse(jsonText) as VisiState;
                   visi.load(parsed);
-                  setDraftOverrides((prev) => ({
-                    ...prev,
-                    head: parsed.head ?? prev.head,
-                    body: parsed.body ?? prev.body,
-                    spikiness: parsed.spikiness ?? prev.spikiness,
-                  }));
+                  adoptFromStore(parsed);
                   showToast("Applied state via visi.load()");
                 } catch (err) {
                   showToast(err instanceof Error ? err.message : "Invalid state JSON");
                 }
               }}
-              onOpenPhotoMode={() => {
-                setPhotoSettings((prev) => ({ ...prev, framing }));
-                setPhotoMode(true);
-              }}
+              onOpenPhotoMode={openPhotoMode}
               onOpenDocs={() => setShowDocs(true)}
               onToast={showToast}
             />
@@ -912,22 +1068,9 @@ export function App() {
           holdRemainingSec={holdRemainingSec}
           holdTotalSec={holdSec}
           onSelectTab={setActiveTab}
-          onTogglePlayOrStill={() => {
-            if (clipPlaying) setClipPlaying(false);
-            else if (activeTab === "timeline") {
-              if (clipTime >= activeClip.duration - 0.05) {
-                firedRef.current.clear();
-                setClipTime(0);
-              }
-              setClipPlaying(true);
-            } else {
-              setStill((s) => !s);
-            }
-          }}
+          onTogglePlayOrStill={togglePlayOrStill}
           onStopAll={() => {
-            setClipPlaying(false);
-            setClipTime(0);
-            firedRef.current.clear();
+            rewindClip();
             setStill(false);
             setGaze(null);
             setActiveDomTarget(null);
@@ -948,7 +1091,7 @@ export function App() {
       {showHelp && <HelpModal activeTab={activeTab} onSelectTab={setActiveTab} onClose={() => setShowHelp(false)} />}
       {showDocs && <DocsModal onClose={() => setShowDocs(false)} />}
       {showShortcuts && <ShortcutsModal onClose={() => setShowShortcuts(false)} />}
-      {toast && <div className="toast">{toast}</div>}
+      <Toast message={toast} onDone={clearToast} />
     </div>
   );
 }

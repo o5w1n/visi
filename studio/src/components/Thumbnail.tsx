@@ -19,11 +19,20 @@ export function Thumbnail({ spec, alt, className }: ThumbnailProps) {
       setSrc(cached);
       return;
     }
-    snapshotEngine.render(spec).then((url) => {
-      if (active && url) setSrc(url);
-    });
+    // While a slider is dragged the spec changes on every move. Only the one it stops on is worth rendering.
+    const job = new AbortController();
+    const timer = setTimeout(
+      () => {
+        snapshotEngine.render(spec, job.signal).then((url) => {
+          if (active && url) setSrc(url);
+        });
+      },
+      src ? 120 : 0,
+    );
     return () => {
       active = false;
+      clearTimeout(timer);
+      job.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [serialized]);

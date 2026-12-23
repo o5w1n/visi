@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { BookOpen, Camera, Check, Copy, Download, Github, Link2, Sparkles, Upload } from "lucide-react";
 import type { Activity, FeelingName, Form, Pad, Vec, VisiState } from "visi-react";
 import type { CharacterProfile, ChoreographyClip, Framing, NamedPreset } from "../../types.ts";
@@ -8,7 +8,8 @@ import {
   generateNextJsSnippet,
   generateReactSnippet,
 } from "../../engine/codegen.ts";
-import { copyToClipboard, downloadJson } from "../../engine/urlHash.ts";
+import { parseLibrary, type Library } from "../../engine/schema.ts";
+import { copyToClipboard, downloadJson, readJsonFile } from "../../engine/urlHash.ts";
 
 type ExportTabProps = {
   character: CharacterProfile;
@@ -26,6 +27,7 @@ type ExportTabProps = {
   still: boolean;
   onCopyShareUrl: () => void;
   onLoadStateJson: (jsonText: string) => void;
+  onImportLibrary: (library: Library) => void;
   onOpenPhotoMode: () => void;
   onOpenDocs: () => void;
   onToast: (msg: string) => void;
@@ -47,6 +49,7 @@ export function ExportTab({
   still,
   onCopyShareUrl,
   onLoadStateJson,
+  onImportLibrary,
   onOpenPhotoMode,
   onOpenDocs,
   onToast,
@@ -55,6 +58,7 @@ export function ExportTab({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showStateEditor, setShowStateEditor] = useState(false);
   const [stateDraft, setStateDraft] = useState("");
+  const libraryFileRef = useRef<HTMLInputElement | null>(null);
 
   const slug = character.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "visi";
 
@@ -93,8 +97,26 @@ export function ExportTab({
   const customPresets = presets.filter((p) => !p.builtIn);
   const customClips = clips.filter((c) => !c.builtIn);
 
+  const importLibrary = async (file: File) => {
+    const library = parseLibrary(await readJsonFile(file));
+    if (library) onImportLibrary(library);
+    else onToast("That file is not a studio library.");
+  };
+
   return (
     <div className="drawer-stack">
+      <input
+        ref={libraryFileRef}
+        type="file"
+        accept=".json"
+        style={{ display: "none" }}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) importLibrary(file);
+          e.target.value = "";
+        }}
+      />
+
       {/* Character Export Card */}
       <div className="card">
         <div className="card-header">
@@ -160,7 +182,11 @@ export function ExportTab({
             }}
           >
             <Download size={13} />
-            Download visi-studio-library.json
+            Download library
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => libraryFileRef.current?.click()}>
+            <Upload size={13} />
+            Import library
           </button>
           <button
             type="button"
@@ -252,6 +278,13 @@ export function ExportTab({
         </div>
 
         <pre className="code-block">{snippet}</pre>
+
+        {character.params && Object.keys(character.params).length > 0 && (
+          <p className="card-subtitle">
+            Shader look settings only show in the studio and Photo Mode. <code>visi-react</code> has no prop for them, so this
+            code draws the avatar without them.
+          </p>
+        )}
 
         <div className="btn-row">
           <button

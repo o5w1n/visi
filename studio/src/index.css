@@ -619,6 +619,31 @@ textarea {
   background: var(--card-subtle);
 }
 
+.unsaved-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.unsaved-bar span {
+  margin-right: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.builder-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 8;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  box-shadow: var(--shadow-popover);
+}
+
 .drawer-stack {
   display: flex;
   flex-direction: column;
@@ -834,6 +859,19 @@ textarea {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+:where(button, a, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.stage-pane :where(button, a):focus-visible {
+  outline-color: #93c5fd;
+}
+
+.scrub-number-wrap:focus-within {
+  border-color: var(--accent);
 }
 
 /* Toggle Switch */
@@ -1316,6 +1354,15 @@ textarea {
   font-size: 12px;
 }
 
+.color-hex[aria-invalid="true"] {
+  border-color: var(--warning);
+}
+
+.color-label {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
 /* Pill Badges & Accents */
 .chip-grid {
   display: flex;
@@ -1449,7 +1496,8 @@ textarea {
   border-bottom: 1px solid var(--border);
   background: var(--card-subtle);
   margin-left: 74px;
-  cursor: pointer;
+  cursor: ew-resize;
+  touch-action: none;
   user-select: none;
 }
 
@@ -1484,12 +1532,35 @@ textarea {
   font-size: 11px;
   font-weight: 650;
   color: var(--ink-secondary);
+  border: none;
   border-right: 1px solid var(--border);
   height: 100%;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
   display: flex;
   align-items: center;
   gap: 5px;
   background: #ffffff;
+}
+
+.timeline-track-label:hover {
+  color: var(--accent);
+}
+
+.timeline-track-add {
+  margin-left: auto;
+  opacity: 0.4;
+}
+
+.timeline-track-label:hover .timeline-track-add {
+  opacity: 1;
+}
+
+.timeline-hint {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  color: var(--ink-muted);
 }
 
 .timeline-track-dot {
@@ -1516,8 +1587,10 @@ textarea {
   transform: rotate(45deg);
   border-radius: 2px;
   border: 1.5px solid #ffffff;
+  padding: 0;
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.3);
-  cursor: pointer;
+  cursor: grab;
+  touch-action: none;
   transition: transform 100ms ease;
   z-index: 3;
 }
@@ -1530,6 +1603,34 @@ textarea {
   transform: rotate(45deg) scale(1.3);
   box-shadow: 0 0 0 2px #0f172a;
   z-index: 5;
+}
+
+/* A bigger target than the diamond itself. */
+.timeline-keyframe::before {
+  content: "";
+  position: absolute;
+  inset: -5px;
+}
+
+.timeline-keyframe.dragging {
+  cursor: grabbing;
+  z-index: 7;
+}
+
+.timeline-keyframe.dragging::after {
+  content: attr(data-time);
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  transform: rotate(-45deg);
+  transform-origin: 0 100%;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  pointer-events: none;
 }
 
 .timeline-playhead {
@@ -1907,12 +2008,21 @@ textarea {
    MODALS & TOAST
    ========================================================================== */
 
+dialog.modal-backdrop {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  color: var(--ink);
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
   z-index: 80;
   background: rgba(2, 6, 23, 0.62);
-  backdrop-filter: blur(6px);
   display: grid;
   place-items: center;
   padding: 20px;
@@ -1989,12 +2099,20 @@ kbd {
   box-shadow: 0 1px 0 rgba(15, 23, 42, 0.1);
 }
 
-.toast {
+.toast-region {
   position: fixed;
-  bottom: 22px;
-  left: 50%;
+  top: 76px;
+  /* The middle of the stage, clear of the drawer's controls. */
+  left: calc((100vw - clamp(390px, 44vw, 600px)) / 2);
   transform: translateX(-50%);
   z-index: 120;
+  max-width: calc(100vw - 28px);
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   padding: 9px 16px;
   border-radius: var(--radius-pill);
   background: #0f172a;
@@ -2006,14 +2124,30 @@ kbd {
   animation: toastIn 160ms ease;
 }
 
+.toast-undo {
+  margin: -3px -8px -3px 0;
+  padding: 4px 10px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.16);
+  color: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.toast-undo:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
 @keyframes toastIn {
   from {
     opacity: 0;
-    transform: translate(-50%, 8px);
+    transform: translateY(-8px);
   }
   to {
     opacity: 1;
-    transform: translate(-50%, 0);
+    transform: translateY(0);
   }
 }
 
@@ -2090,7 +2224,26 @@ kbd {
     padding: 14px 14px 20px;
   }
 
+  .toast-region {
+    top: 12px;
+    left: 50%;
+    width: max-content;
+  }
+
+  .unsaved-bar span {
+    display: none;
+  }
+
   .shortcut-list {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }

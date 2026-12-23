@@ -1,4 +1,7 @@
 import type { SharePayload } from "../types.ts";
+import { parseShare } from "./schema.ts";
+
+const SHARE_PREFIX = "#visi=";
 
 /** Encode a JSON object into a compact URL-safe base64 string (UTF-8 safe). */
 export function encodeSharePayload(payload: SharePayload): string {
@@ -16,16 +19,14 @@ export function decodeSharePayload(encoded: string): SharePayload | null {
     const binary = atob(padded);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as SharePayload;
-    if (!parsed || parsed.v !== 1 || !parsed.character?.head || !parsed.character?.body) return null;
-    return parsed;
+    return parseShare(JSON.parse(new TextDecoder().decode(bytes)));
   } catch {
     return null;
   }
 }
 
 export function buildShareUrl(payload: SharePayload): string {
-  const hash = `#visi=${encodeSharePayload(payload)}`;
+  const hash = `${SHARE_PREFIX}${encodeSharePayload(payload)}`;
   const origin = window.location.origin;
   if (!origin || origin === "null") return hash;
   return `${origin}${window.location.pathname}${hash}`;
@@ -55,14 +56,10 @@ export async function copyToClipboard(text: string): Promise<boolean> {
   }
 }
 
+export const hasShareHash = () => window.location.hash.startsWith(SHARE_PREFIX);
+
 export function readShareFromHash(): SharePayload | null {
-  try {
-    const raw = window.location.hash;
-    if (!raw.startsWith("#visi=")) return null;
-    return decodeSharePayload(raw.slice(6));
-  } catch {
-    return null;
-  }
+  return hasShareHash() ? decodeSharePayload(window.location.hash.slice(SHARE_PREFIX.length)) : null;
 }
 
 export function downloadJson(filename: string, data: unknown) {
@@ -88,7 +85,11 @@ export function downloadBlob(filename: string, blob: Blob) {
   URL.revokeObjectURL(url);
 }
 
-export async function readJsonFile<T = unknown>(file: File): Promise<T> {
-  const text = await file.text();
-  return JSON.parse(text) as T;
+/** The file's JSON, or undefined when it is not JSON. */
+export async function readJsonFile(file: File): Promise<unknown> {
+  try {
+    return JSON.parse(await file.text());
+  } catch {
+    return undefined;
+  }
 }

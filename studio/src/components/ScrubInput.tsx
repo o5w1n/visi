@@ -1,4 +1,4 @@
-import { useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
 type ScrubInputProps = {
   id?: string;
@@ -27,6 +27,9 @@ export function ScrubInput({
   onChange,
 }: ScrubInputProps) {
   const dragRef = useRef<{ startX: number; startVal: number } | null>(null);
+  // What is being typed, kept as text so "", "-" and "0." are not turned into numbers half way.
+  const [draft, setDraft] = useState<string | null>(null);
+  const before = useRef(value);
 
   const clamp = (v: number) => {
     const clamped = Math.min(max, Math.max(min, v));
@@ -96,10 +99,27 @@ export function ScrubInput({
             min={min}
             max={max}
             step={step}
-            value={Number(value.toFixed(precision))}
+            value={draft ?? Number(value.toFixed(precision))}
+            onFocus={() => {
+              before.current = value;
+            }}
             onChange={(e) => {
-              const n = Number(e.target.value);
-              if (Number.isFinite(n)) onChange(clamp(n));
+              const typed = e.target.value;
+              const n = Number(typed);
+              setDraft(typed);
+              if (typed !== "" && n >= min && n <= max) onChange(clamp(n));
+            }}
+            onBlur={() => {
+              if (draft && clamp(Number(draft)) !== value) onChange(clamp(Number(draft)));
+              setDraft(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.currentTarget.blur();
+              if (e.key === "Escape") {
+                e.stopPropagation();
+                setDraft(null);
+                if (value !== before.current) onChange(before.current);
+              }
             }}
           />
           {unit && <span className="scrub-unit">{unit}</span>}

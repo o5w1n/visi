@@ -18,6 +18,9 @@ export type TabId = "character" | "gaze" | "feelings" | "actions" | "timeline" |
 
 export type Framing = "bust" | "face";
 
+/** The id of the avatar or clip that came from a share link. It is not saved until the user saves a copy. */
+export const SHARED_ID = "shared";
+
 export type CharacterProfile = {
   id: string;
   name: string;
