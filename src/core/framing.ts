@@ -1,4 +1,4 @@
-import { SPROUT_HEAD, SPROUTS_FULL } from "./data.ts";
+import { SPROUT_HEAD } from "./data.ts";
 import type { Feeling } from "./feelings.ts";
 import type { Figure } from "./parts/figure.ts";
 import type { Size } from "./types.ts";
@@ -12,11 +12,12 @@ type Portrait = {
   amount: number;
   radius: number;
   feel: Feeling;
-  spikiness: number;
+  /** The share of their full size the sprouts may grow to, 0 to 1. */
+  grow: number;
 };
 
 /** CSS pixels per figure unit and the head's height above the centre in figure units. */
-export function faceFrame(size: Size, figure: Figure, { amount, radius, feel, spikiness }: Portrait) {
+export function faceFrame(size: Size, figure: Figure, { amount, radius, feel, grow }: Portrait) {
   // Keep a fixed scale through turns. Only change it as the head rounds into the ball.
   const half = Math.max(figure.wide, figure.half);
   const shape = smooth(0.48, 0.9, amount);
@@ -25,7 +26,7 @@ export function faceFrame(size: Size, figure: Figure, { amount, radius, feel, sp
   // Frame the tallest flicker throughout a feeling. A wide row needs more room on a turn.
   const length = feel.sproutTall * Math.sqrt(figure.wide * figure.half) / SPROUT_HEAD;
   const crown = figure.half * feel.headTall + 2 * length + (0.2 + 0.12 * feel.sproutUp) * half;
-  const out = smooth(0.2, 0.8, feel.sprout) * Math.min(1, spikiness / SPROUTS_FULL) * (1 - smooth(0, 0.3, amount));
+  const out = smooth(0.2, 0.8, feel.sprout) * grow * (1 - smooth(0, 0.3, amount));
   const extra = Math.max(0, crown - reach) * out;
   return { unit: Math.min(size.width, size.height) / (2 * (frame + 0.6 * extra)), lift: -0.4 * extra };
 }

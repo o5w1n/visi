@@ -9,19 +9,22 @@ import {
   type FeelingName,
   type Form,
   type Pad,
+  type Preset,
   type Vec,
   type VisiState,
   type VisiStore,
 } from "visi-react";
 import { nearestFeeling } from "@visi-core/pad.ts";
-import { figureName, randomPair } from "@visi-core/parts/figure.ts";
+import { allowed, figureName, FIGURES, randomPair } from "@visi-core/parts/figure.ts";
 import { LISTENING_ACCENTS } from "@visi-core/accents.ts";
 import { WORK_WAIT } from "@visi-core/data.ts";
 import {
+  BODIES,
   BUILT_IN_CHARACTERS,
   BUILT_IN_CLIPS,
   BUILT_IN_PRESETS,
   FEELING_NAMES,
+  HEADS,
   PAD_POINTS,
 } from "./data/catalog.ts";
 import {
@@ -281,7 +284,9 @@ export function App() {
 
   const showCharacter = (profile: CharacterProfile) => {
     showFigure();
-    visiRef.current.character({ head: profile.head, body: profile.body });
+    // A preset can change the eyes and the expressiveness. An avatar has its own.
+    visiRef.current.character({ head: profile.head, body: profile.body, eyes: {} });
+    visiRef.current.setExpressiveness(1);
     visiRef.current.setSpikiness(profile.spikiness);
     visiRef.current.setRestingMood(profile.restingMood);
   };
@@ -688,6 +693,21 @@ export function App() {
     });
   };
 
+  /** Loads a preset or a state. A custom head fits bodies its designed head does not, and an avatar here cannot hold that pair. */
+  const loadOnStage = (given: Preset | VisiState) => {
+    const named = "figure" in given && given.figure ? FIGURES[given.figure] : undefined;
+    const head = given.head ?? named?.head ?? visi.state.head;
+    const body = given.body ?? named?.body ?? visi.state.body;
+    const design = typeof head === "object" ? head.from : head;
+    // The library names the problem itself when the head is a designed one or the names are wrong.
+    const custom = typeof head === "object" || ("headShape" in given && given.headShape);
+    if (custom && design in HEADS && body in BODIES && !allowed(design, body)) {
+      throw new Error("The studio cannot show that custom head on that body yet.");
+    }
+    visi.load(given);
+    adoptFromStore(given);
+  };
+
   /** Copies what the store now shows into the avatar being edited, after a preset or a state has been loaded. */
   const adoptFromStore = (given: { spikiness?: number; restingMood?: unknown }) => {
     noteEdit();
@@ -1031,8 +1051,7 @@ export function App() {
               onTriggerAccent={handleTriggerAccent}
               onLoadPreset={(item) => {
                 try {
-                  visi.load(item.preset);
-                  adoptFromStore(item.preset);
+                  loadOnStage(item.preset);
                   showToast(`Loaded "${item.name}"`);
                 } catch (err) {
                   showToast(err instanceof Error ? err.message : "Could not load preset");
@@ -1134,8 +1153,7 @@ export function App() {
               onLoadStateJson={(jsonText) => {
                 try {
                   const parsed = JSON.parse(jsonText) as VisiState;
-                  visi.load(parsed);
-                  adoptFromStore(parsed);
+                  loadOnStage(parsed);
                   showToast("Applied state via visi.load()");
                 } catch (err) {
                   showToast(err instanceof Error ? err.message : "Invalid state JSON");

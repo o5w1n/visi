@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Github } from "lucide-react";
-import { ACCENT_NAMES, ACTIVITY_NAMES, BODY_NAMES, FEELING_NAMES, FIGURE_NAMES, HEAD_NAMES } from "../data/catalog.ts";
+import { ACCENT_NAMES, ACTIVITY_NAMES, BODY_NAMES, FEELING_NAMES, FIGURE_NAMES, HEAD_NAMES, LIBRARY_VERSION } from "../data/catalog.ts";
 import type { TabId } from "../types.ts";
 import { Modal } from "./Modal.tsx";
 
@@ -95,7 +95,7 @@ export function DocsModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal title="visi-react · Repository & API Reference" onClose={onClose}>
       <p style={{ marginTop: 0 }}>
-        <strong>visi</strong> (<code>visi-react</code> v0.2.0) is a live WebGL React avatar for AI agents with real-time feelings,
+        <strong>visi</strong> (<code>visi-react</code> v{LIBRARY_VERSION}) is a live WebGL React avatar for AI agents with real-time feelings,
         activities, gaze tracking, speech accents, and an LLM tool helper.
       </p>
 

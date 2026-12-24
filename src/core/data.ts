@@ -152,6 +152,8 @@ export const POP_REACH = 0.5;
 /** The push is at its full size for a change of feeling this many seconds long or shorter, and smaller in proportion for a longer one. */
 export const POP_FULL = 0.35;
 
+/** How fast a change of expressiveness is eased in, per second. */
+export const EXPRESS_RATE = 6;
 /** How fast the head follows the pointer. */
 export const PACE = 1.15;
 /** How tall a spike on the body or the head stands at fur 1, in units. */

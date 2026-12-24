@@ -22,11 +22,11 @@ const HEAD_SHARE = 0.5;
 const PARTS = ["turn", "tint", "feelings"];
 const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
 
-const shown = (value: unknown) => (typeof value === "string" ? `"${value}"` : String(value));
+export const shown = (value: unknown) => (typeof value === "string" ? `"${value}"` : String(value));
 
-/** A hex string as a colour. `where` names it in the error. */
-function rgbFrom(hex: unknown, where: string): Rgb {
-  if (typeof hex !== "string" || !HEX.test(hex)) throw new Error(`visi: ${where} is ${shown(hex)}. It must be a hex colour such as "#3b6cff"`);
+/** A hex string as a colour. `where` names it in the error and `wrong` makes the error. */
+export function rgbFrom(hex: unknown, where: string, wrong = (problem: string) => new Error(`visi: ${problem}`)): Rgb {
+  if (typeof hex !== "string" || !HEX.test(hex)) throw wrong(`${where} is ${shown(hex)}. It must be a hex colour such as "#3b6cff"`);
   const digits = hex.length === 4 ? [...hex.slice(1)].map((digit) => digit + digit).join("") : hex.slice(1);
   const part = (at: number) => parseInt(digits.slice(at, at + 2), 16) / 255;
   return [part(0), part(2), part(4)];

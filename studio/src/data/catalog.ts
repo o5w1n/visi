@@ -19,7 +19,11 @@ import { FEELINGS } from "@visi-core/feelings.ts";
 import { PAD_POINTS } from "@visi-core/pad.ts";
 import { LISTENING_ACCENTS } from "@visi-core/accents.ts";
 import { DEFAULTS, SPIKINESS, type Params } from "@visi-core/data.ts";
+import { version } from "../../../package.json";
 import type { CharacterProfile, ChoreographyClip, NamedPreset, TrackKind } from "../types.ts";
+
+/** The version of `visi-react` this studio is built from. */
+export const LIBRARY_VERSION = version;
 
 export {
   ACCENT_NAMES,

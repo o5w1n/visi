@@ -19,24 +19,25 @@ export type Body = {
 /** How far below its top a body's widths run, in units. The bust has faded out well above this. */
 const SPAN = 0.7;
 
+/** Widths with their neck at another width. The widest place keeps its width. What lies between moves by its share. */
+export function withNeck(widths: readonly number[], neck: number): number[] {
+  const now = widths[SAMPLES - 1];
+  const widest = Math.max(...widths);
+  return widths.map((width) => width + (neck - now) * (1 - Math.min(1, Math.max(0, (width - now) / (widest - now)))));
+}
+
 /**
  * A body from a few points: depth below its top, then half-width there. The first point is the neck.
  * `set` changes it from its points: a neck of another width, and the shoulders' width as a share of the drawn one.
  */
 function body(name: string, points: readonly (readonly [number, number])[], set: { neck?: number; shoulders?: number } = {}): Body {
   const at = curve(points);
-  const widths: number[] = [];
-  for (let i = 0; i < SAMPLES; i++) widths.push(at(SPAN * (1 - i / (SAMPLES - 1))));
-  // The curve is pulled towards its points and passes near them. Its own width at the top is not the first point's.
-  const drawn = widths[SAMPLES - 1];
-  const drawnWidest = Math.max(...widths);
+  const drawn: number[] = [];
+  for (let i = 0; i < SAMPLES; i++) drawn.push(at(SPAN * (1 - i / (SAMPLES - 1))));
   const neck = set.neck ?? points[0][1];
-  for (let i = 0; i < SAMPLES; i++) {
-    // The neck takes its new width and the shoulders keep theirs. What lies between moves by its share.
-    const moved = widths[i] + (neck - drawn) * (1 - Math.min(1, Math.max(0, (widths[i] - drawn) / (drawnWidest - drawn))));
-    // The shoulders widen or narrow from the neck outwards, as a feeling's shoulders do.
-    widths[i] = neck + (moved - neck) * (set.shoulders ?? 1);
-  }
+  // The curve is pulled towards its points and passes near them. Its own width at the top is not the first point's.
+  // The shoulders widen or narrow from the neck outwards, as a feeling's shoulders do.
+  const widths = withNeck(drawn, neck).map((width) => neck + (width - neck) * (set.shoulders ?? 1));
   return { name, widths, top: 0, base: -SPAN, neck, widest: Math.max(...widths) };
 }
 
