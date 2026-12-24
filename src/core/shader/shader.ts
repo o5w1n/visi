@@ -470,7 +470,9 @@ void main() {
         float pitch = uSpike.x * uBallR;
         float round_ = atan(ro.x, ro.y) * headR / pitch;
         float one = floor(round_ + 0.5);
-        float above = max(nearest - EDGE, 0.0);
+        // The head's own measure falls short beside a flat chin, where its width changes all at once. The box round the head never overstates it.
+        vec2 beyond = max(abs(unstretch(closest).xy) - vec2(uHead.x * uWide.x, uHead.y), 0.0) * vec2(1.0, uTall);
+        float above = max(max(nearest - EDGE, length(beyond)), 0.0);
         float tall = fur * furLift(where, hash2(vec2(one, 77.0)));
         float gap = spikeGap(abs(round_ - one) * pitch * length(ro.xy) / headR, above, tall);
         // None where the neck is behind, and none round a sprout.
