@@ -57,6 +57,7 @@ export function ExportTab({
 }: ExportTabProps) {
   const [framework, setFramework] = useState<"react" | "nextjs" | "agent">("react");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const copiedTimer = useRef(0);
   const [showStateEditor, setShowStateEditor] = useState(false);
   const [stateDraft, setStateDraft] = useState("");
   const libraryFileRef = useRef<HTMLInputElement | null>(null);
@@ -88,7 +89,8 @@ export function ExportTab({
     if (ok) {
       setCopiedId(id);
       onToast(`Copied ${label}`);
-      setTimeout(() => setCopiedId((curr) => (curr === id ? null : curr)), 1600);
+      clearTimeout(copiedTimer.current);
+      copiedTimer.current = window.setTimeout(() => setCopiedId(null), 2000);
     } else {
       onToast("Clipboard permission unavailable.");
     }
@@ -243,6 +245,7 @@ export function ExportTab({
             id="export-tab-react"
             type="button"
             className={`segmented-btn ${framework === "react" ? "active" : ""}`}
+            aria-pressed={framework === "react"}
             onClick={() => setFramework("react")}
           >
             React
@@ -251,6 +254,7 @@ export function ExportTab({
             id="export-tab-nextjs"
             type="button"
             className={`segmented-btn ${framework === "nextjs" ? "active" : ""}`}
+            aria-pressed={framework === "nextjs"}
             onClick={() => setFramework("nextjs")}
           >
             Next.js
@@ -259,6 +263,7 @@ export function ExportTab({
             id="export-tab-agent"
             type="button"
             className={`segmented-btn ${framework === "agent" ? "active" : ""}`}
+            aria-pressed={framework === "agent"}
             onClick={() => setFramework("agent")}
           >
             Agent Tool
@@ -274,7 +279,7 @@ export function ExportTab({
             onClick={() => copyText("install", "npm install visi-react", "install command")}
           >
             {copiedId === "install" ? <Check size={12} /> : <Copy size={12} />}
-            Copy
+            {copiedId === "install" ? "Copied" : "Copy"}
           </button>
         </div>
 
@@ -294,7 +299,7 @@ export function ExportTab({
             onClick={() => copyText("snippet", snippet, `${framework} snippet`)}
           >
             {copiedId === "snippet" ? <Check size={13} /> : <Copy size={13} />}
-            Copy code
+            {copiedId === "snippet" ? "Copied" : "Copy code"}
           </button>
           <button
             id="copy-ai-instructions-btn"
@@ -303,7 +308,7 @@ export function ExportTab({
             onClick={() => copyText("ai", generateAiInstructions(codegenInput), "instructions for AI")}
           >
             <Sparkles size={13} />
-            {copiedId === "ai" ? "Copied!" : "Copy instructions for AI"}
+            {copiedId === "ai" ? "Copied" : "Copy instructions for AI"}
           </button>
           <button type="button" className="btn btn-sm" onClick={onOpenDocs}>
             <BookOpen size={13} />

@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ArrowLeft, Copy, Grid3X3, Palette, Pencil, Plus, RotateCcw, Save, Sliders, Sparkles, Trash2, Upload } from "lucide-react";
 import type { BodyName, Colours, FeelingName, FigureName, Form, HeadName, Vec } from "visi-react";
 import { allowed, figureName } from "@visi-core/parts/figure.ts";
@@ -6,6 +7,7 @@ import { DEFAULTS, type Params } from "@visi-core/data.ts";
 import {
   BODIES,
   BODY_NAMES,
+  BUILT_IN_CHARACTERS,
   FEELING_META,
   FEELING_NAMES,
   FIGURE_NAMES,
@@ -27,6 +29,8 @@ type CharacterTabProps = {
   characters: CharacterProfile[];
   activeCharacter: CharacterProfile;
   activeFeeling: FeelingName;
+  isAtRestingMood: boolean;
+  footerSlot: HTMLElement | null;
   activeFraming: Framing;
   activeForm: Form;
   onSelectCharacter: (id: string) => void;
@@ -37,6 +41,7 @@ type CharacterTabProps = {
   onRandomize: () => void;
   onPreviewAngle: (gaze: Vec | null, framing: Framing, form: Form) => void;
   onPreviewFeeling: (feeling: FeelingName) => void;
+  onShowResting: () => void;
   editing: boolean;
   unsaved: boolean;
   onEditingChange: (editing: boolean) => void;
@@ -56,6 +61,8 @@ export function CharacterTab({
   characters,
   activeCharacter,
   activeFeeling,
+  isAtRestingMood,
+  footerSlot,
   activeFraming,
   activeForm,
   onSelectCharacter,
@@ -66,6 +73,7 @@ export function CharacterTab({
   onRandomize,
   onPreviewAngle,
   onPreviewFeeling,
+  onShowResting,
   editing,
   unsaved,
   onEditingChange: setEditing,
@@ -75,6 +83,11 @@ export function CharacterTab({
   const [showShaderLook, setShowShaderLook] = useState(false);
   const [colourFeeling, setColourFeeling] = useState<FeelingName>("calm");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const castRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (showCast) castRef.current?.scrollIntoView({ block: "start" });
+  }, [showCast]);
 
   const currentFigure = figureName({ head: activeCharacter.head, body: activeCharacter.body });
 
@@ -243,7 +256,10 @@ export function CharacterTab({
           <select
             className="select"
             value={typeof activeCharacter.restingMood === "string" ? activeCharacter.restingMood : "neutral"}
-            onChange={(e) => onUpdateActiveCharacter({ restingMood: e.target.value as FeelingName })}
+            onChange={(e) => {
+              onUpdateActiveCharacter({ restingMood: e.target.value as FeelingName });
+              onShowResting();
+            }}
           >
             {FEELING_NAMES.map((name) => (
               <option key={name} value={name}>
@@ -251,6 +267,16 @@ export function CharacterTab({
               </option>
             ))}
           </select>
+          {!isAtRestingMood && (
+            <div className="held-note">
+              <span>
+                The stage is showing <strong>{activeFeeling}</strong>, not the resting mood.
+              </span>
+              <button type="button" className="btn btn-sm" onClick={onShowResting}>
+                Show resting mood
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Colours: turn, tint, per-feeling stops */}
@@ -405,51 +431,54 @@ export function CharacterTab({
           )}
         </div>
 
-        {/* Sticky Builder Action Footer */}
-        <div className="card builder-footer">
-          <div className="btn-row">
-            {!activeCharacter.builtIn && (
+        {footerSlot &&
+          createPortal(
+            <div className="builder-footer">
+              <div className="btn-row">
+                {!activeCharacter.builtIn && (
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    onClick={() => {
+                      onDeleteCharacter(activeCharacter.id);
+                      setEditing(false);
+                    }}
+                  >
+                    <Trash2 size={14} />
+                    Delete
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    onSaveCharacter(
+                      {
+                        ...activeCharacter,
+                        name: `${activeCharacter.name} copy`,
+                      },
+                      true,
+                    );
+                  }}
+                >
+                  <Copy size={14} />
+                  Duplicate
+                </button>
+              </div>
               <button
                 type="button"
-                className="btn btn-danger"
+                className="btn btn-primary"
                 onClick={() => {
-                  onDeleteCharacter(activeCharacter.id);
+                  onSaveCharacter(activeCharacter);
                   setEditing(false);
                 }}
               >
-                <Trash2 size={14} />
-                Delete
+                <Save size={14} />
+                {activeCharacter.builtIn ? "Save as new avatar" : unsaved ? "Save changes" : "Done"}
               </button>
-            )}
-            <button
-              type="button"
-              className="btn"
-              onClick={() => {
-                onSaveCharacter(
-                  {
-                    ...activeCharacter,
-                    name: `${activeCharacter.name} copy`,
-                  },
-                  true,
-                );
-              }}
-            >
-              <Copy size={14} />
-              Duplicate
-            </button>
-          </div>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => {
-              onSaveCharacter(activeCharacter);
-              setEditing(false);
-            }}
-          >
-            <Save size={14} />
-            {activeCharacter.builtIn ? "Save as new avatar" : unsaved ? "Save changes" : "Done"}
-          </button>
-        </div>
+            </div>,
+            footerSlot,
+          )}
       </div>
     );
   }
@@ -499,6 +528,7 @@ export function CharacterTab({
                       size: 112,
                     }}
                     alt={ch.name}
+                    placeholder={BUILT_IN_CHARACTERS.includes(ch) ? `figures/${ch.figure}.webp` : undefined}
                   />
                 </div>
                 <span className="char-tile-name">{ch.name}</span>
@@ -549,6 +579,7 @@ export function CharacterTab({
             id="toggle-cast-matrix-btn"
             type="button"
             className={`btn btn-sm ${showCast ? "btn-accent" : ""}`}
+            aria-expanded={showCast}
             onClick={() => setShowCast((v) => !v)}
           >
             <Grid3X3 size={13} />
@@ -559,7 +590,7 @@ export function CharacterTab({
 
       {/* Expandable 56-Character Cast Matrix */}
       {showCast && (
-        <div className="card">
+        <div className="card" ref={castRef}>
           <div className="card-header">
             <h2 className="card-title">Complete 56-Character Cast</h2>
             <span className="card-meta">8 heads × 7 bodies</span>

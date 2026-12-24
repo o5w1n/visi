@@ -273,9 +273,7 @@ export function TransportBar({
               alt={character.name}
             />
           </span>
-          <span style={{ maxWidth: 64, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {character.name}
-          </span>
+          <span>Avatar</span>
         </button>
 
         <button

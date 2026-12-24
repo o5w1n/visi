@@ -635,13 +635,33 @@ textarea {
 }
 
 .builder-footer {
-  position: sticky;
-  bottom: 0;
-  z-index: 8;
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  box-shadow: var(--shadow-popover);
+  padding: 10px 14px;
+  background: var(--card-bg);
+  border-top: 1px solid var(--border);
+}
+
+.held-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+.activity-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin-bottom: 12px;
+}
+
+.activity-grid > :last-child:nth-child(odd) {
+  grid-column: 1 / -1;
 }
 
 .drawer-stack {
@@ -1495,7 +1515,9 @@ textarea {
   height: 24px;
   border-bottom: 1px solid var(--border);
   background: var(--card-subtle);
-  margin-left: 74px;
+  /* Room for the playhead's arrow at 0 s. The lanes are set in by as much. */
+  margin-left: 80px;
+  box-shadow: -6px 0 0 var(--card-subtle);
   cursor: ew-resize;
   touch-action: none;
   user-select: none;
@@ -1509,7 +1531,7 @@ textarea {
   font-family: var(--font-mono);
   font-size: 9.5px;
   color: var(--ink-muted);
-  padding-left: 3px;
+  padding-left: 8px;
   padding-top: 3px;
   pointer-events: none;
 }
@@ -1574,6 +1596,7 @@ textarea {
   position: relative;
   flex: 1;
   height: 100%;
+  margin-left: 6px;
   cursor: pointer;
 }
 
@@ -2184,6 +2207,15 @@ kbd {
     cursor: row-resize;
     touch-action: none;
     flex-shrink: 0;
+    position: relative;
+    z-index: 15;
+  }
+
+  /* The strip stays thin and the area that takes a finger is 44px. */
+  .mobile-resizer::after {
+    content: "";
+    position: absolute;
+    inset: -13px 0;
   }
 
   .mobile-resizer::before {
@@ -2216,8 +2248,103 @@ kbd {
     padding: 0;
   }
 
-  .reaction-btn span {
+  .stage-pill-btn {
+    min-width: 44px;
+    height: 44px;
+    justify-content: center;
+  }
+
+  .stage-toolbar-pill {
+    padding: 0;
+  }
+
+  .stage-topbar {
+    padding: 6px 14px;
+  }
+
+  /* One line, above the avatar and not over its head. */
+  .stage-center {
+    padding: 34px 14px 6px;
+  }
+
+  .stage-status-pill {
+    top: 0;
+    left: 14px;
+    padding: 5px 11px;
+  }
+
+  .stage-status-text {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 7px;
+  }
+
+  .stage-footer {
     display: none;
+  }
+
+  .stage-status-pill {
+    max-width: calc(100% - 150px);
+  }
+
+  .stage-status-text {
+    min-width: 0;
+  }
+
+  .stage-status-main {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The pill needs the width. The gaze tab has the numbers. */
+  .stage-gaze-badge {
+    top: 0;
+    right: 14px;
+    padding: 3px 4px 3px 9px;
+  }
+
+  .stage-gaze-badge > span {
+    display: none;
+  }
+
+  .help-icon-btn,
+  .transport-play,
+  .transport-icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .unsaved-bar .btn,
+  .builder-footer .btn {
+    height: 44px;
+  }
+
+  .transport-row-controls,
+  .transport-left {
+    min-width: 0;
+  }
+
+  .transport-divider,
+  .reaction-btn svg {
+    display: none;
+  }
+
+  .held-feeling-btn {
+    height: 44px;
+    min-width: 0;
+  }
+
+  .held-feeling-btn span:last-of-type {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .reaction-btn {
+    height: 44px;
+    min-width: 44px;
+    justify-content: center;
+    font-size: 13px;
   }
 
   .drawer-scroll {
