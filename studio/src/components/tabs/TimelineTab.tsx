@@ -180,8 +180,8 @@ export function TimelineTab({
   /** Changes the clip. Quick changes to the same `field`, such as a slider being dragged, are undone as one. */
   const editClip = (field: string, fn: (clip: ChoreographyClip) => ChoreographyClip) => {
     if (!isEditable) {
-      const name = isShared ? activeClip.name : `${activeClip.name} (Custom)`;
-      onCreateClip(fn({ ...activeClip, id: newId("clip"), name, builtIn: false }), { keepPlayhead: true, replacesShared: isShared });
+      // The original stays in the list, so an edit made by accident costs nothing.
+      onCreateClip(fn({ ...activeClip, id: newId("clip"), name: `${activeClip.name} (Custom)`, builtIn: false }), { keepPlayhead: true });
       onToast("Editing your own copy of this clip");
       return;
     }

@@ -1,4 +1,4 @@
-import type { Activity, Colours, FeelingName, Form, Pad, Preset, Vec } from "visi-react";
+import type { Activity, Colours, FeelingName, Form, Pad, Preset, Vec, VisiState } from "visi-react";
 import { figureName } from "@visi-core/parts/figure.ts";
 import { SPIKINESS } from "@visi-core/data.ts";
 import type { CharacterProfile, Framing, NamedPreset } from "../types.ts";
@@ -24,6 +24,14 @@ function formatColours(colours?: Colours): string | null {
   }
   if (parts.length === 0) return null;
   return `  colours: {\n${parts.join("\n")}\n  },`;
+}
+
+/** `createVisi` takes presets and not whole states. The resting mood stands in for a feeling, so the face looks the same. */
+function asPreset(given: Preset | VisiState): Preset {
+  if (!("restingMood" in given)) return given;
+  const { head, body, activity, spikiness } = given;
+  const { pleasure, arousal, dominance } = given.feeling ?? given.restingMood;
+  return { feeling: { pleasure, arousal, dominance }, activity, spikiness, head, body };
 }
 
 function formatCreateVisiOptions(
@@ -57,7 +65,9 @@ function formatCreateVisiOptions(
   if (customPresets.length > 0) {
     const presetLines = customPresets.map((p) => {
       const key = /^[a-zA-Z_$][\w$]*$/.test(p.name) ? p.name : JSON.stringify(p.name);
-      return `    ${key}: ${JSON.stringify(p.preset)},`;
+      // Working gathers into the ball by itself. Any other ball has to be asked for.
+      const ball = "form" in p.preset && p.preset.form === "ball" && p.preset.activity !== "working";
+      return `    ${key}: ${JSON.stringify(asPreset(p.preset))},${ball ? " // then visi.form('ball')" : ""}`;
     });
     lines.push(`  presets: {\n${presetLines.join("\n")}\n  },`);
   }

@@ -37,7 +37,7 @@ import {
 } from "./types.ts";
 import { isTyping } from "./engine/keyboard.ts";
 import { newId, parseCharacter, parseClip, parseNamedPreset } from "./engine/schema.ts";
-import { loadList, loadSession, markLinkOpened, openedLink, save, saveSession, TAB_IDS } from "./engine/storage.ts";
+import { loadList, loadSession, loadTabNote, save, saveSession, saveTabNote, TAB_IDS, type Session, type TabNote } from "./engine/storage.ts";
 import { buildShareUrl, clearShareHash, copyToClipboard, hasShareHash, readShareFromHash } from "./engine/urlHash.ts";
 import { Stage } from "./components/Stage.tsx";
 import { Toast, type ToastMessage } from "./components/Toast.tsx";
@@ -80,6 +80,13 @@ function recovered(unsaved: CharacterProfile): CharacterProfile {
   return { ...unsaved, id: `unsaved-${(sum >>> 0).toString(36)}`, name: `${unsaved.name} (unsaved)`, builtIn: false };
 }
 
+/** Brings a feeling back. A held one goes on for the time it had left. */
+function feelAgain(visi: VisiStore, feeling: VisiState["feeling"]) {
+  const left = feeling?.until ? (feeling.until - Date.now()) / 1000 : undefined;
+  if (feeling && (left === undefined || left > 0)) visi.feel(feeling, { hold: left });
+  else visi.feel(null);
+}
+
 const TAB_TITLES: Record<TabId, string> = {
   character: "Avatars",
   gaze: "Gaze & Pose",
@@ -92,18 +99,22 @@ const TAB_TITLES: Record<TabId, string> = {
 export function App() {
   const share = useMemo(() => readShareFromHash(), []);
   // After a reload the session goes on where it was, with what the link brought still in the lists.
-  const opened = useMemo(() => openedLink(), []);
+  const opened = useMemo(() => loadTabNote(), []);
   const initialShare = opened ? null : share;
-  const sharedCharacter = opened?.avatar === false ? undefined : share?.character;
-  const sharedClip = opened?.clip === false ? undefined : share?.clip;
+  const { character: sharedCharacter, clip: sharedClip } = opened ?? share ?? {};
   const storedSession = useMemo(() => loadSession(), []);
-  const initialSession = initialShare ? null : storedSession;
-  const leftBehind = initialShare && storedSession?.unsaved ? recovered(storedSession.unsaved) : null;
+  // The stored session is not touched while a link is only being looked at, so the tab has its own.
+  const ownSession = (share || opened?.waiting) && opened?.session;
+  const initialSession = initialShare ? null : ownSession || storedSession;
+  const [waiting, setWaiting] = useState<CharacterProfile | null>(() =>
+    initialShare ? storedSession && storedSession.unsaved && recovered(storedSession.unsaved) : (opened?.waiting ?? null),
+  );
+  const moment = share && opened?.moment;
 
   // Collections. Something from a share link is marked built-in, so changing it makes a copy that is saved.
   const [customCharacters, setCustomCharacters] = useState<CharacterProfile[]>(() => {
     const stored = loadList(LS_CHARS, parseCharacter);
-    if (leftBehind && !stored.some((c) => c.id === leftBehind.id)) stored.push(leftBehind);
+    if (waiting && !stored.some((c) => c.id === waiting.id)) stored.push(waiting);
     return sharedCharacter ? [{ ...sharedCharacter, id: SHARED_ID, builtIn: true }, ...stored] : stored;
   });
 
@@ -158,12 +169,10 @@ export function App() {
   const clearToast = useCallback(() => setToast(null), []);
 
   useEffect(() => {
-    if (hasShareHash() && !share) {
-      showToast("That share link is damaged and could not be opened.");
-      clearShareHash();
-    } else if (leftBehind) showToast(`Your unsaved changes are in your avatars as "${leftBehind.name}"`);
-    // Only what was found on opening matters here.
-  }, []);
+    if (!hasShareHash() || share) return;
+    showToast("That share link is damaged and could not be opened.");
+    clearShareHash();
+  }, [share, showToast]);
 
   // A link pasted into an open studio changes only the hash, which does not load the page.
   useEffect(() => {
@@ -175,30 +184,34 @@ export function App() {
   }, []);
 
   // Once everything the link brought has been saved, the address bar no longer needs it.
-  const avatarLeft = customCharacters.some((c) => c.id === SHARED_ID);
-  const clipLeft = customClips.some((c) => c.id === SHARED_ID);
+  const avatarLeft = customCharacters.find((c) => c.id === SHARED_ID) ?? null;
+  const clipLeft = customClips.find((c) => c.id === SHARED_ID) ?? null;
   useEffect(() => {
     if (share && !avatarLeft && !clipLeft) clearShareHash();
-    markLinkOpened({ avatar: avatarLeft, clip: clipLeft });
   }, [share, avatarLeft, clipLeft]);
 
   // Persist custom items
-  useEffect(() => save(LS_CHARS, customCharacters.filter((c) => c.id !== SHARED_ID)), [customCharacters]);
-  useEffect(() => save(LS_PRESETS, customPresets), [customPresets]);
-  useEffect(() => save(LS_CLIPS, customClips.filter((c) => c.id !== SHARED_ID)), [customClips]);
+  useEffect(() => {
+    const stored = save(LS_CHARS, customCharacters.filter((c) => c.id !== SHARED_ID));
+    if (!waiting) return;
+    if (stored) setWaiting(null);
+    const text = stored
+      ? `Your unsaved changes are in your avatars as "${waiting.name}"`
+      : `Browser storage is full, so "${waiting.name}" is only kept in this tab. Delete something to make room.`;
+    // An Undo on offer is worth more than this note.
+    setToast((shown) => (shown?.undo ? shown : { id: ++toastId.current, text }));
+  }, [customCharacters, waiting]);
+  useEffect(() => void save(LS_PRESETS, customPresets), [customPresets]);
+  useEffect(() => void save(LS_CLIPS, customClips.filter((c) => c.id !== SHARED_ID)), [customClips]);
 
   // View & store options
   const [framing, setFraming] = useState<Framing>(initialShare?.framing ?? initialSession?.framing ?? "bust");
   // `<Visi>` shows stills to people who ask for less motion. The studio starts that way too, and Play turns it back on.
   const [still, setStill] = useState(() => window.matchMedia(REDUCED_MOTION).matches);
 
-  useEffect(() => {
-    saveSession({ characterId: activeCharId, unsaved: unsaved ? activeCharacter : null, tab: activeTab, framing });
-  }, [activeCharId, unsaved, activeCharacter, activeTab, framing]);
-
   const [followPointer, setFollowPointer] = useState(true);
   const [ballWhileWorking, setBallWhileWorking] = useState(true);
-  const [gaze, setGaze] = useState<Vec | null>(initialShare?.gaze ?? null);
+  const [gaze, setGaze] = useState<Vec | null>(initialShare?.gaze ?? moment?.gaze ?? null);
   const [showDomTargets, setShowDomTargets] = useState(false);
   const [activeDomTarget, setActiveDomTarget] = useState<string | null>(null);
 
@@ -239,7 +252,9 @@ export function App() {
       colours: activeCharacter.colours,
     });
     if (initialShare?.feeling) store.feel(initialShare.feeling);
-    if (initialShare?.activity) {
+    if (moment?.feeling) feelAgain(store, moment.feeling);
+    const activity = initialShare?.activity ?? moment?.activity;
+    if (activity) {
       const m: Record<Activity, () => void> = {
         idle: store.idle,
         listening: store.listen,
@@ -247,9 +262,10 @@ export function App() {
         speaking: store.speak,
         working: store.work,
       };
-      m[initialShare.activity]();
+      m[activity]();
     }
-    if (initialShare?.form) store.form(initialShare.form);
+    const form = initialShare?.form ?? moment?.form;
+    if (form) store.form(form);
     return store;
   });
 
@@ -410,9 +426,33 @@ export function App() {
 
   // Choreography Timeline playback engine
   const [activeClipId, setActiveClipId] = useState<string>(() =>
-    initialShare?.clip ? SHARED_ID : BUILT_IN_CLIPS[0].id,
+    initialShare?.clip ? SHARED_ID : (moment?.clipId ?? BUILT_IN_CLIPS[0].id),
   );
   const activeClip = clips.find((c) => c.id === activeClipId) ?? BUILT_IN_CLIPS[0];
+
+  // Keep the session, and what this tab would need to carry on after a reload.
+  const home = useRef<Session | null>(opened ? opened.home : storedSession && { ...storedSession, unsaved: null });
+  const tabNote = useRef<TabNote | null>(null);
+  useEffect(() => {
+    const now: Session = { characterId: activeCharId, unsaved: unsaved ? activeCharacter : null, tab: activeTab, framing };
+    if (activeCharId !== SHARED_ID) home.current = now;
+    const { feeling, activity, form } = liveState;
+    tabNote.current = {
+      session: now,
+      home: home.current,
+      waiting,
+      character: avatarLeft,
+      clip: clipLeft,
+      moment: { feeling, activity, form, gaze, clipId: activeClipId },
+    };
+    saveTabNote(tabNote.current);
+
+    // The stored session still holds the only lasting copy of work that is waiting for room.
+    if (waiting) return;
+    if (activeCharId !== SHARED_ID || unsaved) saveSession(now);
+    // Only looking at a link leaves the stored session alone, unless it still has edits to the shared avatar that are gone now.
+    else if (loadSession()?.characterId === SHARED_ID) saveSession(home.current ?? now);
+  }, [activeCharId, unsaved, activeCharacter, activeTab, framing, waiting, avatarLeft, clipLeft, liveState, gaze, activeClipId]);
   const [clipPlaying, setClipPlaying] = useState(false);
   const [clipLoop, setClipLoop] = useState(true);
   const [clipSpeed, setClipSpeed] = useState(1);
@@ -500,8 +540,10 @@ export function App() {
         else setGaze(null);
       }
       for (const kf of past) if (kf.track === "accent" && time - kf.time < 0.08) fireKeyframe(kf);
+      // Replaying the activity hands the voice back to the figure, even when it ends on the same one.
+      if (voiceMode === "manual") visi.voice(voiceNow.current);
     },
-    [activeClip, fireKeyframe, visi, ballWhileWorking],
+    [activeClip, fireKeyframe, visi, ballWhileWorking, voiceMode],
   );
 
   const seekClip = useCallback(
@@ -707,10 +749,7 @@ export function App() {
     visi.feel(randomFeeling, { over: 0.45 });
     const undo = () => {
       undoCharacter();
-      // A held feeling goes on for the time it had left.
-      const left = feelingBefore?.until ? (feelingBefore.until - Date.now()) / 1000 : undefined;
-      if (feelingBefore && (left === undefined || left > 0)) visiRef.current.feel(feelingBefore, { hold: left });
-      else visiRef.current.feel(null);
+      feelAgain(visiRef.current, feelingBefore);
     };
     showToast(`${fig ? fig : `${pair.head} + ${pair.body}`} · ${randomFeeling}`, undo, true);
   };
@@ -734,7 +773,7 @@ export function App() {
     // The address bar is the fallback only. Left there after a copy, a reload would bring this moment back over newer work.
     try {
       window.history.replaceState(null, "", url);
-      markLinkOpened({ avatar: avatarLeft, clip: clipLeft });
+      if (tabNote.current) saveTabNote(tabNote.current);
       showToast("Could not reach the clipboard. The link is in the address bar.");
     } catch {
       showToast("Could not copy the link.");
