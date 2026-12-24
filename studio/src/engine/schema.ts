@@ -11,7 +11,7 @@ import {
   HEAD_NAMES,
   SPIKINESS,
 } from "../data/catalog.ts";
-import { SHARED_ID, type CharacterProfile, type ChoreographyClip, type NamedPreset, type SharePayload } from "../types.ts";
+import { SHARED_ID, type CharacterProfile, type ChoreographyClip, type Moment, type NamedPreset, type SharePayload } from "../types.ts";
 
 const clampTo = (min: number, max: number) => (v: number) => Math.min(max, Math.max(min, v));
 const unit = z.number().transform(clampTo(0, 1));
@@ -72,12 +72,14 @@ const preset = z
   }, "That head does not fit that body")
   .refine((p) => Object.values(p).some((v) => v !== undefined), "The preset is empty");
 
+const held = pad.extend({ until: z.number().nullable() });
+
 const wholeState = z
   .object({
     head: z.enum(HEAD_NAMES),
     body: z.enum(BODY_NAMES),
     restingMood: pad,
-    feeling: pad.extend({ until: z.number().nullable() }).nullable(),
+    feeling: held.nullable(),
     activity,
     form,
     spikiness: unit,
@@ -85,7 +87,19 @@ const wholeState = z
   .refine((s) => allowed(s.head, s.body), "That head does not fit that body");
 
 // The whole state goes first. As a preset it would pass with its extra parts taken off.
-const loadable = z.union([wholeState, preset]);
+// The time a held feeling ends at has passed by the time a preset is used, and the library would then skip the feeling.
+const loadable = z.union([
+  wholeState.transform((s) => ({ ...s, feeling: s.feeling && { ...s.feeling, until: null } })),
+  preset,
+]);
+
+const moment = z.object({
+  feeling: held.nullable(),
+  activity,
+  form,
+  gaze: gaze.nullable(),
+  clipId: z.string().nullable(),
+});
 
 const keyframe = z.object({
   id: z.string(),
@@ -162,6 +176,11 @@ export function parsePresetFile(raw: unknown, fallbackName: string): NamedPreset
   if (named) return { ...named, id: newId("preset") };
   const bare = loadable.safeParse(raw);
   return bare.success ? { id: newId("preset"), name: fallbackName, preset: bare.data } : null;
+}
+
+export function parseMoment(raw: unknown): Moment | null {
+  const result = moment.safeParse(raw);
+  return result.success ? result.data : null;
 }
 
 export function parseShare(raw: unknown): SharePayload | null {

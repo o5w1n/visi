@@ -85,6 +85,15 @@ export type PhotoSettings = {
   format: "png" | "webp" | "webm";
 };
 
+/** What the stage shows besides the avatar, so a reload can bring it back. */
+export type Moment = {
+  feeling: VisiState["feeling"];
+  activity: Activity;
+  form: Form;
+  gaze: Vec | null;
+  clipId: string | null;
+};
+
 export type SharePayload = {
   v: 1;
   character: Omit<CharacterProfile, "id" | "builtIn">;
