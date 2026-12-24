@@ -1,6 +1,6 @@
 // Type checks for presets, `load`, `accent`, `voice` and `feel`. `tsc --noEmit` reads this file. Nothing runs it.
 import type { ComponentProps, RefObject } from "react";
-import { createVisi, expressTool, useVisi, Visi, type AccentName, type VisiStore } from "visi-react";
+import { createVisi, expressTool, useVisi, Visi, type AccentName, type HeadName, type VisiStore } from "visi-react";
 
 const visi = createVisi({
   figure: "visitor",
@@ -37,6 +37,25 @@ createVisi({
 
 // The resting mood can be left out.
 const resting = createVisi({ figure: "flame" });
+
+// A custom head, custom eyes and expressiveness, in the options, in a preset and in a call.
+const custom = createVisi({
+  head: { from: "capsule", width: 1.2, height: 0.9, roundness: 0.7 },
+  body: "slight",
+  eyes: { size: 1.1, spacing: 0.9, colour: "#2b1a26" },
+  expressiveness: 0.6,
+  presets: { mask: { head: { from: "big" }, eyes: {}, expressiveness: 0 } },
+});
+custom.character({ head: { from: "loaf", width: 1.1 }, eyes: { size: 1.2 } });
+custom.load(custom.state);
+// The state's head is always a name. What a custom head changes is beside it.
+export const design: HeadName = custom.state.head;
+custom.load({ head: "loaf", headShape: { width: 1.2, height: 1, roundness: 0.5 } });
+export const width: number | undefined = custom.state.headShape?.width;
+// @ts-expect-error A custom head starts from a designed one.
+createVisi({ head: { width: 1.2 }, body: "slight" });
+// @ts-expect-error The eyes have no part with this name.
+createVisi({ figure: "flame", eyes: { color: "#000000" } });
 
 // An accent by kind, with its settings, or with no kind.
 resting.accent("hard-nod");

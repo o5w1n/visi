@@ -1,6 +1,6 @@
 {
   "name": "visi-react",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A face for your agent. A React avatar with live expressions, gestures and gaze.",
   "keywords": [
     "react",
@@ -40,7 +40,7 @@
     "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
     "prepack": "npm run build",
     "typecheck": "tsc --noEmit",
-    "test": "node scripts/accents-test.mjs && node scripts/feel-test.mjs && node scripts/calls-test.mjs",
+    "test": "node scripts/accents-test.mjs && node scripts/feel-test.mjs && node scripts/calls-test.mjs && node scripts/custom-test.mjs",
     "test:package": "npm run build && node scripts/package-test.mjs",
     "studio": "npm --prefix studio run dev",
     "studio:build": "npm --prefix studio run build"

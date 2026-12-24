@@ -50,7 +50,7 @@ Create the store once with `createVisi`. Call its methods from the events your a
 
 On the server, `<Visi>` renders an empty canvas. Drawing starts in the browser once the component mounts. In the Next.js App Router, create the visi in a client component.
 
-[Feelings](#feelings) · [Activities](#activities) · [Gaze](#gaze) · [Framing](#framing) · [Characters](#characters) · [Listening](#listening) · [Speech](#speech) · [Agent tool](#using-visi-with-an-agent) · [API reference](#api-reference)
+[Feelings](#feelings) · [Activities](#activities) · [Expressiveness](#expressiveness) · [Gaze](#gaze) · [Framing](#framing) · [Characters](#characters) · [Custom characters](#custom-characters) · [Listening](#listening) · [Speech](#speech) · [Agent tool](#using-visi-with-an-agent) · [API reference](#api-reference)
 
 ## Feelings
 
@@ -109,6 +109,18 @@ While the activity is `working`, the avatar gathers into a ball. This happens on
     <td align="center"><img src="https://raw.githubusercontent.com/joshkim456/visi/main/.github/readme/ball.webp" width="140" alt="The ball"><br><code>ball</code></td>
   </tr>
 </table>
+
+## Expressiveness
+
+```ts
+createVisi({ figure: 'visitor', expressiveness: 0.6 })
+```
+
+`expressiveness` sets how strongly feelings and activities move the face, head and shoulders. It runs from 0 to 1 and the default is 1. At 0 every feeling keeps the face of `neutral`. The avatar still blinks and follows its target.
+
+Colours, spikes, accents and the speaking rhythm stay the same at every value. What `startled`, `angry` and `deflated` grow out of the head shrinks with `expressiveness`.
+
+To change it later, call `visi.setExpressiveness(0.3)`. A preset can set it too.
 
 ## Gaze
 
@@ -233,6 +245,40 @@ Any head can be combined with any body. That makes 56 characters. The grid shows
   <img src="https://raw.githubusercontent.com/joshkim456/visi/main/.github/readme/cast.webp" width="880" alt="A grid of all 56 characters, with the eight heads across the top and the seven bodies down the side">
 </p>
 
+### Custom characters
+
+`head` also takes an object. It starts from one of the eight heads and changes its shape.
+
+```ts
+createVisi({
+  head: { from: 'capsule', width: 1.2, height: 0.9, roundness: 0.7 },
+  body: 'slight',
+  eyes: { size: 1.1, spacing: 0.9, colour: '#2b1a26' },
+})
+
+visi.character({ head: { from: 'loaf', width: 0.8 } })
+visi.character({ eyes: {} }) // the head's own eyes again
+```
+
+| Part of `head` | Description | Range | Default |
+|---|---|---|---|
+| `from` | The name of the head it starts from | A name in `HEAD_NAMES` | Required |
+| `width` | Multiplies the head's width | 0.7 to 1.4 | 1 |
+| `height` | Multiplies the head's height. `capsule` stops at 1.26. A head stays at least 0.4 times as tall as it is wide. | 0.7 to 1.4 | 1 |
+| `roundness` | 0 is squared off, 0.5 is the head's own curve and 1 is an oval | 0 to 1 | 0.5 |
+
+`eyes` changes the eyes of any head, custom or not.
+
+| Part of `eyes` | Description | Range | Default |
+|---|---|---|---|
+| `size` | Multiplies the size of the eyes | 0.6 to 1.6 | 1 |
+| `spacing` | Multiplies the distance between the eyes | 0.6 to 1.5 | 1 |
+| `colour` | A hex colour. Pale eyes glow in their colour. Dark eyes do not glow. | | `'#ffffff'` |
+
+A number outside its range is clamped to the nearest end. Eyes that are too large or too far apart for the head are made smaller or moved in. A neck that is too wide for a small head is narrowed.
+
+Changing the head keeps the changes to the eyes. A new `head` or `eyes` object replaces the previous one, and the parts you leave out go back to their defaults.
+
 ## Colours
 
 ```ts
@@ -268,21 +314,26 @@ visi.load('greeting')
 visi.load({ feeling: 'curious', activity: 'listening' })
 ```
 
-`visi.load` applies several changes in one update. It takes the name of a preset or a preset object. A preset can set `feeling`, `hold`, `activity`, `spikiness`, `figure`, `head` and `body`.
+`visi.load` applies several changes in one update. It takes the name of a preset or a preset object. A preset can set `feeling`, `hold`, `activity`, `spikiness`, `expressiveness`, `figure`, `head`, `body` and `eyes`.
 
 You can still set any feeling or activity after loading a preset. Save `visi.state` as JSON and pass it to `load` to restore the character. View props, live voice levels, accents and transition settings stay outside this snapshot.
 
 ```json
 {
   "head": "capsule",
+  "headShape": null,
   "body": "slight",
+  "eyes": { "size": 1, "spacing": 1, "colour": "#ffffff" },
   "restingMood": { "pleasure": 0, "arousal": 0, "dominance": 0 },
   "feeling": null,
   "activity": "idle",
   "form": "figure",
-  "spikiness": 0.3
+  "spikiness": 0.3,
+  "expressiveness": 1
 }
 ```
+
+`head` is always the name of one of the eight heads. For a custom head it is the name given as `from`, and `headShape` holds `width`, `height` and `roundness`. Otherwise `headShape` is `null`. To copy a custom character, load the whole state, or load `head` and `headShape` together.
 
 `feeling` is `null` while the avatar is in its resting mood. Otherwise it is a point with one extra field, `until`. `until` is a Unix timestamp in milliseconds for when the feeling ends, or `null` if the feeling has no end.
 
@@ -411,15 +462,17 @@ The package exports ten values and sixteen types.
 
 | Option | Description | Default |
 |---|---|---|
-| `figure`, or `head` and `body` | The character | Required |
+| `figure`, or `head` and `body` | The character. `head` is a name or a [custom head](#custom-characters). | Required |
+| `eyes` | Changes to the [size, spacing and colour of the eyes](#custom-characters) | The head's own eyes |
 | `restingMood` | The feeling the avatar rests in, as a name or a point | `neutral` |
 | `spikiness` | How tall the spikes stand, from 0 to 1 | 0.3 |
+| `expressiveness` | How strongly feelings and activities move the face, head and shoulders, from 0 to 1 | 1 |
 | `ballWhileWorking` | Whether the avatar gathers into a ball while working | `true` |
 | `followPointer` | Whether the head and eyes follow the pointer | `true` |
 | `colours` | Changes to the feelings' colours | The built-in colours |
 | `presets` | Named sets of changes, for `load` | None |
 
-`createVisi` throws if the character is missing or if a name is unknown. The error message names the option.
+`createVisi` throws if the character is missing, if a name is unknown, or if a part of `head`, `eyes` or `expressiveness` has the wrong type. The error message names the option.
 
 ### Methods
 
@@ -439,8 +492,9 @@ The package exports ten values and sixteen types.
 | `visi.accent(kind, settings)` | Plays a gesture. All fifteen are available during speech. [Listening](#listening) accepts four explicit gestures. See [Accent settings](#accent-settings). Throws for an unknown kind or an invalid setting. |
 | `visi.voice(level)` | Sets the current volume of the voice, from 0 to 1. `null` returns the avatar to its own speaking rhythm. Any change of activity does the same. The level is not part of the state, and setting it does not call listeners. |
 | `visi.form(form)` | Switches the form to `'figure'` or `'ball'` manually |
-| `visi.character({ figure, head, body })` | Changes the character. Any part you leave out stays the same. The feeling stays the same too. Throws for an unknown name. |
+| `visi.character({ figure, head, body, eyes })` | Changes the character. Any part you leave out stays the same. The feeling stays the same too. Throws for an unknown name or an invalid part. |
 | `visi.setSpikiness(spikiness)` | Changes how tall the spikes stand, from 0 to 1 |
+| `visi.setExpressiveness(expressiveness)` | Changes how strongly feelings and activities move the face, head and shoulders, from 0 to 1 |
 | `visi.load(preset)` | Applies a set of changes in one update. `preset` is a preset's name, a preset object, or a whole state object read from `visi.state`. Throws for an unknown name or an invalid field. |
 
 Calling an activity method when that activity is already set does nothing.
@@ -460,13 +514,16 @@ Without `side`, each sideways movement goes the opposite way from the previous o
 
 | Field | Description |
 |---|---|
-| `head` | The name of the head |
+| `head` | The name of the head, or of the head a custom one starts from |
+| `headShape` | The width, height and roundness of a custom head, or `null` |
 | `body` | The name of the body |
+| `eyes` | The size, spacing and colour of the eyes |
 | `restingMood` | The resting mood, as a point |
 | `feeling` | The feeling currently showing, as a point with `until`, or `null` |
 | `activity` | The name of the activity |
 | `form` | `'figure'` or `'ball'` |
 | `spikiness` | How tall the spikes stand, from 0 to 1 |
+| `expressiveness` | How strongly feelings and activities move the face, head and shoulders, from 0 to 1 |
 
 ### Props
 
@@ -481,7 +538,7 @@ Without `side`, each sideways movement goes the opposite way from the previous o
 | `className`, `style` | Passed to the canvas element |
 | `label` | The accessible label a screen reader reads for the canvas |
 
-The default `label` is "A figure with two glowing eyes".
+The default `label` is "A figure with two glowing eyes". When the eyes are too dark to glow it is "A figure with two dark eyes".
 
 When the user's system asks for reduced motion, the component renders still frames.
 

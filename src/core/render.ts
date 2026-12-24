@@ -3,16 +3,16 @@
 // frame with the shader. No React.
 import { accentBlink, accentFeel, accentLayers, accentPause, accentSway, accentTurn, accented, accenting, askAccent, calmAccents, dueAccents, newAccents, newLayers, pickAccent, restAccents, voicing, type AccentAsk, type Waiting } from "./accents.ts";
 import { ACTIVITY_VALUES, layered } from "./activities.ts";
-import { BALL, BODY_PATCHES, BODY_SWAY, CHIN_DRAWN, DEFAULTS, DRIFT, FUR_HEIGHT, GAZE_REACH, HEAD_REACH, LEAN_ZOOM, MORPH_TIME, PACE, PALING_FULL, PATCH_BODY, POP, POP_FULL, POP_REACH, SPROUTS_FULL, type Params } from "./data.ts";
-import { EASED, FEELINGS, copyFeeling, drifting, easeNumbers, feelEased, settleFeeling, settleNumbers, type Feeling } from "./feelings.ts";
+import { BALL, BODY_PATCHES, BODY_SWAY, CHIN_DRAWN, DEFAULTS, DRIFT, EXPRESS_RATE, FUR_HEIGHT, GAZE_REACH, HEAD_REACH, LEAN_ZOOM, MORPH_TIME, PACE, PALING_FULL, PATCH_BODY, POP, POP_FULL, POP_REACH, SPROUTS_FULL, type Params } from "./data.ts";
+import { EASED, FEELINGS, copyFeeling, drifting, easeNumbers, feelEased, restrain, settleFeeling, settleNumbers, type Feeling } from "./feelings.ts";
 import { drawnFlow, drawnFront, flowing, rippleOn, waveShape, type Flowed } from "./follow-through.ts";
 import { faceFrame } from "./framing.ts";
 import { createProgram } from "./gl.ts";
 import { melting, newMelt } from "./melt.ts";
 import { feelingAt, feelingsFor } from "./pad.ts";
-import { HEAD_LIFT, eyeRoom, figureFor, mixFigures, tableFor, type Figure } from "./parts/figure.ts";
+import { HEAD_LIFT, eyeHeadroom, eyeRoom, figureFor, mixFigures, tableFor, type Build, type Figure } from "./parts/figure.ts";
 import { HEADS, SAMPLES } from "./parts/heads.ts";
-import { blinkNow, blinking, newBlinker, newMind, seenFrom, think, towards, unitPx } from "./attention.ts";
+import { approach, blinkNow, blinking, newBlinker, newMind, seenFrom, think, towards, unitPx } from "./attention.ts";
 import { PATCH_COUNT, RAMP_STOPS } from "./shader/colour-glsl.ts";
 import { BLOBS, newSprouts, sprouting, sproutsOut } from "./sprouts.ts";
 import { madeOf, type VisiState } from "./state.ts";
@@ -38,6 +38,13 @@ export type Mounted = {
 };
 
 const samePoint = (a: Pad, b: Pad) => a.pleasure === b.pleasure && a.arousal === b.arousal && a.dominance === b.dominance;
+/** Whether two parts are the same. A state read back from JSON holds a new object for the same custom head or eyes. */
+const samePart = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+/** The parts of a state its figure is built from. */
+type Cast = Pick<VisiState, "head" | "headShape" | "body" | "eyes">;
+const castOf = ({ head, headShape, body, eyes }: Cast): Cast => ({ head, headShape, body, eyes });
+const sameCast = (a: Cast, b: Cast) => a.head === b.head && samePart(a.headShape, b.headShape) && a.body === b.body && samePart(a.eyes, b.eyes);
+const buildOf = ({ head, headShape, body, eyes }: Cast): Build => ({ head: headShape ? { from: head, ...headShape } : head, body, eyes });
 const smooth = (t: number) => t * t * (3 - 2 * t);
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
@@ -117,9 +124,9 @@ export function mount(canvas: HTMLCanvasElement, visi: { readonly state: VisiSta
   made?.live.asked.add(onAsked);
 
   // The figure. A change of head or body eases from the figure as drawn to the new one.
-  let pair = { head: visi.state.head, body: visi.state.body };
-  let feelings = feelingsFor(shown, HEADS[pair.head].feelings);
-  let figure: Figure = figureFor(pair);
+  let cast = castOf(visi.state);
+  let feelings = feelingsFor(shown, HEADS[cast.head].feelings);
+  let figure: Figure = figureFor(buildOf(cast));
   let from = figure;
   let to = figure;
   let morph = 1;
@@ -133,6 +140,8 @@ export function mount(canvas: HTMLCanvasElement, visi: { readonly state: VisiSta
   const base = copyFeeling(motionAt(wanted, made?.live.settleAt));
   const activity = { ...ACTIVITY_VALUES[visi.state.activity] };
   const feel = copyFeeling(wanted);
+  // How strongly the feeling and the activity move it just now. It eases to the state's expressiveness.
+  let strength = visi.state.expressiveness;
   // The eased feeling with the accent offsets on top.
   const drawn = copyFeeling(feel);
   // The squash and stretch it gets on arriving at a feeling.
@@ -206,12 +215,12 @@ export function mount(canvas: HTMLCanvasElement, visi: { readonly state: VisiSta
     }
 
     // The head and body. A new pair starts from whatever is drawn at this moment.
-    if (state.head !== pair.head || state.body !== pair.body) {
-      pair = { head: state.head, body: state.body };
+    if (!sameCast(state, cast)) {
+      cast = castOf(state);
       from = figure;
-      to = figureFor(pair);
+      to = figureFor(buildOf(cast));
       morph = 0;
-      feelings = feelingsFor(shown, HEADS[pair.head].feelings);
+      feelings = feelingsFor(shown, HEADS[cast.head].feelings);
       feelingAt(point, wanted, feelings);
     }
     if (morph < 1) {
@@ -223,7 +232,7 @@ export function mount(canvas: HTMLCanvasElement, visi: { readonly state: VisiSta
 
     const temperament = CAT;
     const ref = target && "current" in target;
-    const lift = face ? 0 : HEAD_LIFT;
+    const lift = face ? 0 : figure.lift;
     const look = ref ? elementTarget(target.current, canvas, size, lift) : target;
     if (still || (look && !ref)) {
       mind = newMind();
@@ -249,6 +258,7 @@ export function mount(canvas: HTMLCanvasElement, visi: { readonly state: VisiSta
 
     // The feeling. Every number eases to the wanted one's with the activity's layer on top, and arriving at a feeling gives it a push that rings down.
     const over = made?.live.over ?? EASED.over;
+    strength = still || Math.abs(state.expressiveness - strength) < 1e-3 ? state.expressiveness : approach(strength, state.expressiveness, dt, EXPRESS_RATE);
     const next: Pad = state.feeling ?? state.restingMood;
     const moved = !samePoint(next, point);
     if (moved) {
@@ -256,7 +266,7 @@ export function mount(canvas: HTMLCanvasElement, visi: { readonly state: VisiSta
       point = next;
       feelingAt(point, wanted, feelings);
       // A short move in the space gets a share of the push, and a slower change a smaller one.
-      if (!still) popSpeed += POP.kick * wanted.pop * Math.min(1, far / POP_REACH) * Math.min(1, POP_FULL / over);
+      if (!still) popSpeed += POP.kick * wanted.pop * strength * Math.min(1, far / POP_REACH) * Math.min(1, POP_FULL / over);
     }
     // A new activity can start while the feeling is still changing.
     const layer = ACTIVITY_VALUES[state.activity];
@@ -279,6 +289,7 @@ export function mount(canvas: HTMLCanvasElement, visi: { readonly state: VisiSta
       }
     }
     layered(base, activity, feel);
+    restrain(feel, feelings.neutral, strength);
     // An activity sets the colours' pace and an accent gives it a short push. Both are counted into the distance travelled.
     if (!still) flowing(flowed, feel, p.flow, accents, moving);
     // An accent is added to the eased feeling and never changes it.
@@ -314,7 +325,9 @@ export function mount(canvas: HTMLCanvasElement, visi: { readonly state: VisiSta
     const widest = drawn.eyeSize * drawn.eyeWide * (1 + Math.max(drawn.uneven, 0));
     program.set("uEye", eyes.x, eyes.y, eyes.halfWide, eyes.halfTall);
     program.set("uPill", eyes.pill);
-    program.set("uEyeSize", drawn.eyeSize * Math.min(1, eyeRoom(figure, Math.abs(gazeX)) / Math.max(widest, 1e-3)));
+    const tallest = drawn.eyeSize * drawn.eyeTall * (1 + Math.max(drawn.uneven, 0));
+    const room = Math.min(eyeRoom(figure, Math.abs(gazeX)) / Math.max(widest, 1e-3), eyeHeadroom(figure, Math.abs(gazeY)) / Math.max(tallest, 1e-3));
+    program.set("uEyeSize", drawn.eyeSize * Math.min(1, room));
     // A head says how far its eyes' outer corners are lowered. A feeling says how far it raises them, and the shader takes the angle raised.
     program.set("uEyeForm", drawn.eyeWide, drawn.eyeTall, ((eyes.swing * drawn.eyeTilt - eyes.tilt) * Math.PI) / 180, drawn.uneven);
     program.set("uLids", drawn.lidTop, drawn.lidTopLean, drawn.lidBottom, drawn.lidBottomLean);
@@ -348,7 +361,8 @@ export function mount(canvas: HTMLCanvasElement, visi: { readonly state: VisiSta
     }
     program.setList("uPatch", 4, patches);
     program.set("uSlide", DRIFT.slide);
-    program.set("uGlow", p.glow * feel.glow);
+    program.set("uGlow", p.glow * feel.glow * figure.shine);
+    program.set("uEyeColour", ...figure.eyeColour);
     program.set("uSoft", p.soft);
     program.set("uBreath", Math.sin(clock * 1.3));
     // The ball keeps the figure's feelings: more interest sends waves across it faster and stands its spikes taller.
@@ -364,13 +378,16 @@ export function mount(canvas: HTMLCanvasElement, visi: { readonly state: VisiSta
     const [wave, leaving] = melt.waves;
     program.set("uBall", melt.amount);
     // What grows out of the head runs to the wanted feeling's shapes, and draws back in before the head gathers into the ball.
-    sprouting(sprouts, wanted, clock, figure, headWide, headTall, Math.min(1, spikiness / SPROUTS_FULL), still, dt);
+    const grow = Math.min(1, spikiness / SPROUTS_FULL) * strength;
+    sprouting(sprouts, wanted, clock, figure, headWide, headTall, grow, still, dt);
     const drawnIn = Math.min(1, Math.max(0, melt.amount / 0.3));
     const running = sproutsOut(sprouts, figure, turn, headWide, headTall, 1 - drawnIn * drawnIn * (3 - 2 * drawnIn), blobEnds, blobFat);
-    const framing = face ? faceFrame(size, figure, { amount: melt.amount, radius, feel, spikiness }) : null;
+    const framing = face ? faceFrame(size, figure, { amount: melt.amount, radius, feel, grow }) : null;
     program.set("uFace", face ? 1 : 0);
     program.set("uUnit", (framing?.unit ?? unitPx(size)) * dpr);
-    program.set("uLift", framing?.lift ?? HEAD_LIFT);
+    program.set("uLift", framing?.lift ?? figure.lift);
+    program.set("uWidens", figure.widens);
+    program.set("uRaise", HEAD_LIFT - figure.lift);
     program.setList("uBlob", 4, blobEnds);
     program.setList("uBlobFat", 2, blobFat);
     // Strokes that are running go soft and run together.

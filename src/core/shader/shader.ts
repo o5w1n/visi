@@ -32,6 +32,8 @@ uniform vec2 uBallEye;   // the eyes on the ball: how much smaller they are, and
 uniform vec2 uShow;      // how strongly the fine spikes pale what they stand on: on the figure, on the ball
 uniform float uUnit;     // pixels in one figure unit
 uniform float uLift;     // head centre above the window centre, in units
+uniform float uWidens;   // above 0 on a head that swells by widening its slices
+uniform float uRaise;    // how much sooner the bust fades out, in units. A figure that sits lower fades sooner by as much
 uniform float uFace;     // 0 for the bust, 1 for the face alone
 uniform vec3 uTurn;      // yaw, pitch, roll in radians
 uniform vec2 uOpen;      // left and right eye, 0 dash to 1 open
@@ -44,6 +46,7 @@ uniform vec4 uBlob[BLOBS];    // what grows out of the head: each one's root and
 uniform vec2 uBlobFat[BLOBS]; // each one's half-width at its root and at its tip
 uniform vec2 uBlobs;          // 1 while any of them is out, and how softly neighbours run together, in units
 uniform float uGlow;
+uniform vec3 uEyeColour; // the eyes' colour, and the colour of the light round them
 uniform float uSoft;
 uniform float uBreath;   // -1 to 1
 uniform vec2 uGaze;      // how far the eyes have slid across the face, in units
@@ -189,6 +192,13 @@ vec2 sproutDistance(vec2 q, vec2 centre, vec2 frame) {
 
 // The head on its way to becoming the ball. Each is measured in its own frame and the two are blended.
 float figureDistance(vec3 local) {
+  // A flat or squared-off head has a wide chin, and pushing its whole surface out would grow a brim there.
+  if (uWidens > 0.0 && gSwell > 0.0) {
+    float from = (local.y - gSwellAt) / (0.48 * uHead.y);
+    float wider = 1.0 + gSwell / uHead.x * exp(-from * from);
+    float head = headDistance(vec3(local.x / wider, local.y, local.z / wider));
+    return gShape <= 0.0 ? head : mix(head, ballDistance(gSpin * local), gShape);
+  }
   float d = gShape <= 0.0 ? headDistance(local)
     : gShape >= 1.0 ? ballDistance(gSpin * local)
     : mix(headDistance(local), ballDistance(gSpin * local), gShape);
@@ -293,7 +303,7 @@ vec4 bodyLayer(vec2 p, vec3 headAt, vec3 pivot, float soft, float needles, float
   // The soft edge lies inside the outline, so the figure fades out by the line.
   float bodyAlpha = 1.0 - smoothstep(-soft, soft * 0.25, bd);
   // The bust fades out at the bottom. The fade goes as the rim comes up through it, and the rim is its bottom edge from then on.
-  float fade = smoothstep(top - 0.45, top - 0.23, p.y);
+  float fade = smoothstep(top - 0.45 + uRaise, top - 0.23 + uRaise, p.y);
   bodyAlpha *= mix(fade, 1.0, 1.0 - smoothstep(reach0 - 0.32, reach0 - 0.08, mix(reach0, 0.0, rise))) * (1.0 - smoothstep(0.85, 1.0, rise));
   // The body's colours are pushed along the way the feeling flows and round its middle.
   {
@@ -514,8 +524,8 @@ void main() {
       vec2 right = eye(spun.xy / eyeScale - eyeRight, 1.0, uOpen.y, aa);
       float glow = max(left.y, right.y) * uGlow * facing;
       float core = max(left.x, right.x);
-      headColor = mix(headColor, vec3(1.0), clamp(glow * 0.75, 0.0, 1.0));
-      headColor = mix(headColor, vec3(1.0), core);
+      headColor = mix(headColor, uEyeColour, clamp(glow * 0.75, 0.0, 1.0));
+      headColor = mix(headColor, uEyeColour, core);
       headAlpha = max(headAlpha, core);
     }
     paint = headColor * headAlpha + paint * (1.0 - cover);

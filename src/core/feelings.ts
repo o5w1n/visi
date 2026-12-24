@@ -502,6 +502,19 @@ export function copyInto(from: Feeling, out: Feeling): Feeling {
   return out;
 }
 
+/** The numbers that move the face, the head and the shoulders. Expressiveness scales these. The colours, the glow and the fine spikes are left out. */
+const MOVES = ["eyeWide", "eyeTall", "eyeTilt", "eyeSize", "uneven", "lidTopLean", "lidBottomLean", "gazeX", "gazeY", "headWide", "headTall", "shoulders", "chin", "sag", "lift", "nod", "roll", "lean", "bounce", "dart", "tremble"] as const;
+/** A lid this far from the eye's middle clears the eye. A lid is scaled from here. */
+const LID_CLEAR = 1.5;
+
+/** Brings a feeling's moves towards those of `rest`: all the way at strength 0. At strength 1 the feeling is left exactly as it is. */
+export function restrain(feeling: Feeling, rest: Feeling, strength: number): Feeling {
+  if (strength === 1) return feeling;
+  for (const key of MOVES) feeling[key] = rest[key] + (feeling[key] - rest[key]) * strength;
+  for (const key of ["lidTop", "lidBottom"] as const) if (feeling[key] < LID_CLEAR) feeling[key] = LID_CLEAR + (feeling[key] - LID_CLEAR) * strength;
+  return feeling;
+}
+
 /**
  * The shapes of the head, shoulders and eyes. In an eased change the head's and
  * shoulders' run a little past the new shape and settle back, as something

@@ -37,6 +37,8 @@ export type Head = {
   drift: number;
   /** Height of the point the head turns about, in units from its middle. The neck ends here in a round cap. */
   pivot: number;
+  /** Its slices widen as the body arrives in it. On a head without this the whole surface swells, which would grow a brim at a wide flat chin. */
+  widens?: boolean;
   eyes: Eyes;
   /** This head's own numbers for a feeling. They replace the shared ones. */
   feelings?: Partial<Record<FeelingName, Partial<Feeling>>>;
@@ -61,6 +63,16 @@ function widthsFor(shape: Shape): number[] {
   return out;
 }
 
+/** How square a curve is at roundness 0, as the share of an oval's roundness it keeps. */
+const SQUARED = 0.35;
+
+/** One of a head's two curves at another roundness: 0 squared off, 0.5 as drawn, 1 an oval. */
+function rounded(curve: number, roundness: number): number {
+  const drawn = 2 / curve;
+  const share = roundness < 0.5 ? SQUARED + (drawn - SQUARED) * 2 * roundness : drawn + (1 - drawn) * (2 * roundness - 1);
+  return 2 / share;
+}
+
 /** How much squarer the jaw's curve is at its fullest. */
 const FULL_JAW = 1.1;
 
@@ -69,6 +81,7 @@ type Spec = Shape & {
   depth: number;
   /** The turning point as a share of the half height, from the middle. */
   pivot: number;
+  widens?: boolean;
   /** The eyes: centre as shares of the half-width and half height, then width, height and tilt. */
   eyes: { fx: number; fy: number; w: number; h: number; tilt: number; pill: number; swing: number };
 };
@@ -83,6 +96,7 @@ function head(spec: Spec): Head {
     depth: spec.depth,
     drift: 0,
     pivot: spec.pivot * spec.half,
+    widens: spec.widens,
     eyes: {
       x: spec.eyes.fx * spec.wide,
       y: spec.eyes.fy * spec.half,
@@ -107,18 +121,66 @@ const SMALL_NEAR_ROUND = { fx: 0.6, fy: 0, w: 0.052, h: 0.06, tilt: 0, pill: 1, 
 /** Depth of every head as a share of its width. */
 const DEPTH = 1.1;
 
-export const HEADS = {
-  small: head({ name: "Small", half: 0.105, wide: 0.115, mid: -0.1, low: 2.1, high: 2.0, depth: DEPTH, pivot: -0.24, eyes: SMALL_WIDE_SET }),
+const SPECS = {
+  small: { name: "Small", half: 0.105, wide: 0.115, mid: -0.1, low: 2.1, high: 2.0, depth: DEPTH, pivot: -0.24, eyes: SMALL_WIDE_SET },
   // Its turning point is 0.110 units above its chin, on a line fitted to the other heads' turning points: 0.042 plus 0.36 of the half height.
-  capsule: head({ name: "Capsule", half: 0.19, wide: 0.105, mid: 0, low: 3.2, high: 3.2, depth: DEPTH, pivot: -0.42, eyes: LONG_PILLS }),
-  big: head({ name: "Big", half: 0.17, wide: 0.16, mid: -0.15, low: 2.3, high: 2.1, depth: DEPTH, pivot: -0.41, eyes: ROUND_AND_BIG }),
-  block: head({ name: "Block", half: 0.12, wide: 0.125, mid: 0.6, low: 2.6, high: 2.95, depth: DEPTH, pivot: -0.3, eyes: LEVEL_BARS }),
-  pebble: head({ name: "Pebble", half: 0.115, wide: 0.16, mid: -0.1, low: 1.9, high: 1.8, depth: DEPTH, pivot: -0.26, eyes: { ...TALL_PILLS, fx: 0.41 } }),
-  drop: head({ name: "Drop", half: 0.17, wide: 0.12, mid: -0.35, low: 2.2, high: 1.55, depth: DEPTH, pivot: -0.42, eyes: { ...TALL_PILLS, fx: 0.4 } }),
-  dome: head({ name: "Dome", half: 0.13, wide: 0.135, mid: -0.7, low: 5, high: 2.0, depth: DEPTH, pivot: -0.35, eyes: ROUND }),
+  capsule: { name: "Capsule", half: 0.19, wide: 0.105, mid: 0, low: 3.2, high: 3.2, depth: DEPTH, pivot: -0.42, eyes: LONG_PILLS },
+  big: { name: "Big", half: 0.17, wide: 0.16, mid: -0.15, low: 2.3, high: 2.1, depth: DEPTH, pivot: -0.41, eyes: ROUND_AND_BIG },
+  block: { name: "Block", half: 0.12, wide: 0.125, mid: 0.6, low: 2.6, high: 2.95, depth: DEPTH, pivot: -0.3, eyes: LEVEL_BARS },
+  pebble: { name: "Pebble", half: 0.115, wide: 0.16, mid: -0.1, low: 1.9, high: 1.8, depth: DEPTH, pivot: -0.26, eyes: { ...TALL_PILLS, fx: 0.41 } },
+  drop: { name: "Drop", half: 0.17, wide: 0.12, mid: -0.35, low: 2.2, high: 1.55, depth: DEPTH, pivot: -0.42, eyes: { ...TALL_PILLS, fx: 0.4 } },
+  dome: { name: "Dome", half: 0.13, wide: 0.135, mid: -0.7, low: 5, high: 2.0, depth: DEPTH, pivot: -0.35, eyes: ROUND },
   // Its turning point leaves 0.0598 of room for a neck, as Small has.
-  loaf: head({ name: "Loaf", half: 0.095, wide: 0.19, mid: 0, low: 3.2, high: 3.2, depth: DEPTH, pivot: -0.16, eyes: SMALL_NEAR_ROUND }),
-} as const satisfies Record<string, Head>;
+  loaf: { name: "Loaf", half: 0.095, wide: 0.19, mid: 0, low: 3.2, high: 3.2, depth: DEPTH, pivot: -0.16, widens: true, eyes: SMALL_NEAR_ROUND },
+} as const satisfies Record<string, Spec>;
 
-export type HeadName = keyof typeof HEADS;
-export const HEAD_NAMES = Object.keys(HEADS) as HeadName[];
+export type HeadName = keyof typeof SPECS;
+export const HEAD_NAMES = Object.keys(SPECS) as HeadName[];
+export const HEADS = Object.fromEntries(HEAD_NAMES.map((name) => [name, head(SPECS[name])])) as Record<HeadName, Head>;
+
+/** What is changed about a designed head's shape. `width` and `height` multiply its own. `roundness` is 0 squared off, 0.5 as drawn and 1 an oval. */
+export type HeadShape = { width: number; height: number; roundness: number };
+/** A head made from a designed one. */
+export type CustomHead = { from: HeadName } & HeadShape;
+
+/** What is changed about a head's own eyes. `size` and `spacing` multiply them. `colour` is a hex colour. */
+export type EyeSettings = { size: number; spacing: number; colour: string };
+/** Eyes as the head has them. */
+export const OWN_EYES: EyeSettings = { size: 1, spacing: 1, colour: "#ffffff" };
+/** The least and most of each number of the eyes. */
+export const EYE_RANGE = { size: [0.6, 1.6], spacing: [0.6, 1.5] } as const;
+
+/** The least and most of each number of a custom head. */
+export const HEAD_RANGE = { width: [0.7, 1.4], height: [0.7, 1.4], roundness: [0, 1] } as const;
+/** The tallest half height a custom head may have, in units. A taller one reaches the top of the canvas when startled. */
+const TALLEST = 0.24;
+
+/** The most a head's height may be multiplied by. */
+export const heightMost = (from: HeadName) => Math.min(HEAD_RANGE.height[1], TALLEST / SPECS[from].half);
+
+/** The flattest a custom head may be, as its height over its width. The front of a flatter one has no room for eyes. */
+const FLATTEST = 0.4;
+/** The least a head's height may be multiplied by, with its width multiplied by `width`. */
+export const heightLeast = (from: HeadName, width: number) => Math.max(HEAD_RANGE.height[0], (FLATTEST * SPECS[from].wide * width) / SPECS[from].half);
+
+/** The designed head a head is, or is made from. */
+export const designOf = (head: HeadName | CustomHead): HeadName => (typeof head === "string" ? head : head.from);
+
+/** A head by name, or a custom one built the way the designed ones are. Its eyes and its turning point move with its size. */
+export function headFor(asked: HeadName | CustomHead): Head {
+  if (typeof asked === "string") return HEADS[asked];
+  const { width, height, roundness } = asked;
+  const spec: Spec = SPECS[asked.from];
+  if (width === 1 && height === 1 && roundness === 0.5) return HEADS[asked.from];
+  // The eyes keep their shape. They grow by the same amount both ways.
+  const size = Math.sqrt(width * height);
+  return head({
+    ...spec,
+    widens: true,
+    half: spec.half * height,
+    wide: spec.wide * width,
+    low: rounded(spec.low, roundness),
+    high: rounded(spec.high, roundness),
+    eyes: { ...spec.eyes, w: spec.eyes.w * size, h: spec.eyes.h * size },
+  });
+}
