@@ -8,6 +8,7 @@ import {
   generateNextJsSnippet,
   generateReactSnippet,
 } from "../../engine/codegen.ts";
+import { LIBRARY_VERSION } from "../../data/catalog.ts";
 import { parseLibrary, type Library } from "../../engine/schema.ts";
 import { copyToClipboard, downloadJson, readJsonFile } from "../../engine/urlHash.ts";
 
@@ -234,7 +235,7 @@ export function ExportTab({
       <div className="card">
         <div className="card-header">
           <h2 className="card-title">Integration</h2>
-          <span className="card-meta">visi-react v0.2.0</span>
+          <span className="card-meta">visi-react v{LIBRARY_VERSION}</span>
         </div>
 
         <div className="segmented full" style={{ marginBottom: 10 }}>

@@ -1,6 +1,7 @@
 import type { Activity, Colours, FeelingName, Form, Pad, Preset, Vec, VisiState } from "visi-react";
 import { figureName } from "@visi-core/parts/figure.ts";
 import { SPIKINESS } from "@visi-core/data.ts";
+import { OWN_EYES } from "@visi-core/parts/heads.ts";
 import type { CharacterProfile, Framing, NamedPreset } from "../types.ts";
 
 function formatPadOrName(val: FeelingName | Pad): string {
@@ -29,9 +30,18 @@ function formatColours(colours?: Colours): string | null {
 /** `createVisi` takes presets and not whole states. The resting mood stands in for a feeling, so the face looks the same. */
 function asPreset(given: Preset | VisiState): Preset {
   if (!("restingMood" in given)) return given;
-  const { head, body, activity, spikiness } = given;
+  const { head, headShape, body, eyes, activity, spikiness, expressiveness } = given;
   const { pleasure, arousal, dominance } = given.feeling ?? given.restingMood;
-  return { feeling: { pleasure, arousal, dominance }, activity, spikiness, head, body };
+  const ownEyes = eyes.size === OWN_EYES.size && eyes.spacing === OWN_EYES.spacing && eyes.colour === OWN_EYES.colour;
+  return {
+    feeling: { pleasure, arousal, dominance },
+    activity,
+    spikiness,
+    head: headShape ? { from: head, ...headShape } : head,
+    body,
+    ...(!ownEyes && { eyes }),
+    ...(expressiveness !== 1 && { expressiveness }),
+  };
 }
 
 function formatCreateVisiOptions(

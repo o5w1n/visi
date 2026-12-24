@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { allowed } from "@visi-core/parts/figure.ts";
+import { EYE_RANGE, HEAD_RANGE, OWN_EYES } from "@visi-core/parts/heads.ts";
 import {
   ACCENT_NAMES,
   ACTIVITY_NAMES,
@@ -53,6 +54,11 @@ const profile = z
   })
   .refine((c) => allowed(c.head, c.body), "That head does not fit that body");
 
+const within = ([least, most]: readonly [number, number]) => z.number().transform(clampTo(least, most));
+const shape = { width: within(HEAD_RANGE.width), height: within(HEAD_RANGE.height), roundness: within(HEAD_RANGE.roundness) };
+const eyes = { size: within(EYE_RANGE.size), spacing: within(EYE_RANGE.spacing), colour: hex };
+const customHead = z.object({ from: z.enum(HEAD_NAMES), ...shape }).partial({ width: true, height: true, roundness: true });
+
 const preset = z
   .object({
     feeling: mood.optional(),
@@ -60,13 +66,15 @@ const preset = z
     activity: activity.optional(),
     spikiness: unit.optional(),
     figure: z.enum(FIGURE_NAMES).optional(),
-    head: z.enum(HEAD_NAMES).optional(),
+    head: z.union([z.enum(HEAD_NAMES), customHead]).optional(),
+    eyes: z.object(eyes).partial().optional(),
+    expressiveness: unit.optional(),
     body: z.enum(BODY_NAMES).optional(),
   })
   .refine((p) => p.hold === undefined || p.feeling !== undefined, "hold needs a feeling")
   .refine((p) => {
     const named = p.figure && FIGURES[p.figure];
-    const head = p.head ?? named?.head;
+    const head = (typeof p.head === "object" ? p.head.from : p.head) ?? named?.head;
     const body = p.body ?? named?.body;
     return !head || !body || allowed(head, body);
   }, "That head does not fit that body")
@@ -74,9 +82,13 @@ const preset = z
 
 const held = pad.extend({ until: z.number().nullable() });
 
+// The parts with a default are missing from a state copied before visi-react 0.3.
 const wholeState = z
   .object({
     head: z.enum(HEAD_NAMES),
+    headShape: z.object(shape).nullable().default(null),
+    eyes: z.object(eyes).default(OWN_EYES),
+    expressiveness: unit.default(1),
     body: z.enum(BODY_NAMES),
     restingMood: pad,
     feeling: held.nullable(),
