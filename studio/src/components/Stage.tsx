@@ -157,6 +157,7 @@ export function Stage({
             type="button"
             className="stage-pill-btn"
             onClick={onOpenDocs}
+            aria-label="API Docs"
             title="View visi-react repository overview & API reference"
           >
             <BookOpen size={14} />
@@ -169,6 +170,7 @@ export function Stage({
             target="_blank"
             rel="noreferrer"
             className="stage-pill-btn"
+            aria-label="GitHub"
             title="Open o5w1n/visi on GitHub"
           >
             <Github size={14} />
@@ -294,6 +296,7 @@ export function Stage({
             type="button"
             className="photo-mode-btn"
             onClick={onOpenPhotoMode}
+            aria-label="Photo Mode"
             title="Open Photo Mode to capture PNG, WebP, or animated WebM"
           >
             <Camera size={17} />
@@ -304,6 +307,7 @@ export function Stage({
             type="button"
             className="stage-secondary-btn"
             onClick={onRandomizeCharacter}
+            aria-label="Surprise me"
             title="Randomize character silhouette and feeling"
           >
             <Sparkles size={15} />

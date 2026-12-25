@@ -185,7 +185,8 @@ export function PhotoMode({
   };
 
   const randomizeBg = () => {
-    const pick = PHOTO_PALETTES[Math.floor(Math.random() * PHOTO_PALETTES.length)];
+    const others = PHOTO_PALETTES.filter((p) => p.style !== settings.bgStyle || p.c1 !== settings.bgColor1 || p.c2 !== settings.bgColor2);
+    const pick = others[Math.floor(Math.random() * others.length)];
     onSettingsChange({
       bgStyle: pick.style,
       bgColor1: pick.c1,
@@ -338,6 +339,7 @@ export function PhotoMode({
                 <button
                   type="button"
                   className={`segmented-btn ${form === "figure" ? "active" : ""}`}
+                  aria-pressed={form === "figure"}
                   onClick={() => onFormChange("figure")}
                 >
                   Figure
@@ -345,6 +347,7 @@ export function PhotoMode({
                 <button
                   type="button"
                   className={`segmented-btn ${form === "ball" ? "active" : ""}`}
+                  aria-pressed={form === "ball"}
                   onClick={() => onFormChange("ball")}
                 >
                   Ball
@@ -383,6 +386,7 @@ export function PhotoMode({
                 <button
                   type="button"
                   className={`segmented-btn ${settings.framing === "bust" ? "active" : ""}`}
+                  aria-pressed={settings.framing === "bust"}
                   onClick={() => onSettingsChange({ framing: "bust" })}
                 >
                   Bust
@@ -390,6 +394,7 @@ export function PhotoMode({
                 <button
                   type="button"
                   className={`segmented-btn ${settings.framing === "face" ? "active" : ""}`}
+                  aria-pressed={settings.framing === "face"}
                   onClick={() => onSettingsChange({ framing: "face" })}
                 >
                   Face crop
@@ -524,6 +529,7 @@ export function PhotoMode({
                     key={fmt}
                     type="button"
                     className={`segmented-btn ${settings.format === fmt ? "active" : ""}`}
+                    aria-pressed={settings.format === fmt}
                     onClick={() => onSettingsChange({ format: fmt })}
                   >
                     {fmt === "webm" ? "WebM (3s)" : fmt.toUpperCase()}
@@ -537,6 +543,7 @@ export function PhotoMode({
                     key={res}
                     type="button"
                     className={`segmented-btn ${settings.resolution === res ? "active" : ""}`}
+                    aria-pressed={settings.resolution === res}
                     onClick={() => onSettingsChange({ resolution: res })}
                   >
                     {res} px

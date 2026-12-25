@@ -385,7 +385,7 @@ export function TimelineTab({
             onClick={() => downloadJson(`${activeClip.name.toLowerCase().replace(/\s+/g, "-")}.clip.json`, activeClip)}
           >
             <Download size={13} />
-            Export
+            Export clip
           </button>
         </div>
       </div>
@@ -463,6 +463,7 @@ export function TimelineTab({
             <button
               type="button"
               className={`segmented-btn ${viewMode === "timeline" ? "active" : ""}`}
+              aria-pressed={viewMode === "timeline"}
               onClick={() => setViewMode("timeline")}
             >
               Timeline
@@ -470,6 +471,7 @@ export function TimelineTab({
             <button
               type="button"
               className={`segmented-btn ${viewMode === "frames" ? "active" : ""}`}
+              aria-pressed={viewMode === "frames"}
               onClick={() => setViewMode("frames")}
             >
               Frame sheet
@@ -788,6 +790,7 @@ export function TimelineTab({
                   key={f}
                   type="button"
                   className={`segmented-btn ${selectedKf.form === f ? "active" : ""}`}
+                  aria-pressed={selectedKf.form === f}
                   onClick={() => updateSelectedKf({ form: f })}
                 >
                   {f}

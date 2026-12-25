@@ -144,11 +144,15 @@ export function App() {
     const { name, figure, head, body, spikiness, restingMood, colours, params } = initialSession.unsaved;
     return { name, figure, head, body, spikiness, restingMood, colours, params };
   });
-  const activeCharacter: CharacterProfile = useMemo(
+  /** A look from Surprise me, a preset or a state. It is only on stage, and becomes an edit once the user keeps it or builds on it. */
+  const [preview, setPreview] = useState<Partial<CharacterProfile> | null>(null);
+  const draftCharacter: CharacterProfile = useMemo(
     () => ({ ...activeCharacterBase, ...draftOverrides }),
     [activeCharacterBase, draftOverrides],
   );
-  const unsaved = useMemo(() => differs(activeCharacter, activeCharacterBase), [activeCharacter, activeCharacterBase]);
+  const activeCharacter: CharacterProfile = useMemo(() => ({ ...draftCharacter, ...preview }), [draftCharacter, preview]);
+  const unsaved = useMemo(() => differs(draftCharacter, activeCharacterBase), [draftCharacter, activeCharacterBase]);
+  const previewing = useMemo(() => differs(activeCharacter, draftCharacter), [activeCharacter, draftCharacter]);
   const isShared = activeCharacterBase.id === SHARED_ID;
 
   // Navigation & overlays
@@ -156,6 +160,7 @@ export function App() {
   const drawerScrollRef = useRef<HTMLDivElement | null>(null);
   const [photoMode, setPhotoMode] = useState(false);
   const [editingCharacter, setEditingCharacter] = useState(false);
+  const [footerSlot, setFooterSlot] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
     if (drawerScrollRef.current) drawerScrollRef.current.scrollTop = 0;
@@ -291,14 +296,25 @@ export function App() {
     visiRef.current.setRestingMood(profile.restingMood);
   };
 
-  /** The way back to the avatar on stage now, with its unsaved changes. */
+  /** The way back to the avatar on stage now, with its unsaved changes and what it feels. */
   const rememberCharacter = () => {
-    const [id, draft, profile] = [activeCharId, draftOverrides, activeCharacter];
+    const [id, draft, shown, profile] = [activeCharId, draftOverrides, preview, activeCharacter];
+    const { feeling } = visiRef.current.state;
     return () => {
       setActiveCharId(id);
       setDraftOverrides(draft);
+      setPreview(shown);
       showCharacter(profile);
+      feelAgain(visiRef.current, feeling);
     };
+  };
+  const dropChanges = () => {
+    setDraftOverrides({});
+    setPreview(null);
+  };
+  /** Lets go of a feeling left from before, so the avatar is seen in its own resting mood. A clip that is playing keeps its own. */
+  const showResting = () => {
+    if (!clipPlaying) visiRef.current.feel(null);
   };
   const editCount = useRef(0);
   /** Called on every edit to the avatar. An Undo that would write over the edit is taken away. */
@@ -439,7 +455,7 @@ export function App() {
   const home = useRef<Session | null>(opened ? opened.home : storedSession && { ...storedSession, unsaved: null });
   const tabNote = useRef<TabNote | null>(null);
   useEffect(() => {
-    const now: Session = { characterId: activeCharId, unsaved: unsaved ? activeCharacter : null, tab: activeTab, framing };
+    const now: Session = { characterId: activeCharId, unsaved: unsaved ? draftCharacter : null, tab: activeTab, framing };
     if (activeCharId !== SHARED_ID) home.current = now;
     const { feeling, activity, form } = liveState;
     tabNote.current = {
@@ -457,7 +473,7 @@ export function App() {
     if (activeCharId !== SHARED_ID || unsaved) saveSession(now);
     // Only looking at a link leaves the stored session alone, unless it still has edits to the shared avatar that are gone now.
     else if (loadSession()?.characterId === SHARED_ID) saveSession(home.current ?? now);
-  }, [activeCharId, unsaved, activeCharacter, activeTab, framing, waiting, avatarLeft, clipLeft, liveState, gaze, activeClipId]);
+  }, [activeCharId, unsaved, draftCharacter, activeTab, framing, waiting, avatarLeft, clipLeft, liveState, gaze, activeClipId]);
   const [clipPlaying, setClipPlaying] = useState(false);
   const [clipLoop, setClipLoop] = useState(true);
   const [clipSpeed, setClipSpeed] = useState(1);
@@ -619,21 +635,39 @@ export function App() {
     if (!picked || id === activeCharId) return;
     const undo = rememberCharacter();
     setActiveCharId(id);
-    setDraftOverrides({});
+    dropChanges();
     showCharacter(picked);
-    if (unsaved) showToast(`Left "${activeCharacter.name}" without saving`, undo, true);
+    showResting();
+    if (unsaved) showToast(`Left "${draftCharacter.name}" without saving`, undo, true);
   };
 
   const handleRevert = () => {
     const undo = rememberCharacter();
-    setDraftOverrides({});
+    dropChanges();
     showCharacter(activeCharacterBase);
     showToast(`Reverted "${activeCharacterBase.name}"`, undo, true);
   };
 
+  const handleKeepPreview = () => {
+    noteEdit();
+    setDraftOverrides((prev) => ({ ...prev, ...preview }));
+    setPreview(null);
+  };
+
+  /** Ends a preview: the look, and the feeling and activity that came with it. */
+  const handleLeavePreview = () => {
+    noteEdit();
+    setPreview(null);
+    visi.idle();
+    showCharacter(draftCharacter);
+    showResting();
+  };
+
   const handleUpdateActiveCharacter = (patch: Partial<CharacterProfile>) => {
     noteEdit();
-    setDraftOverrides((prev) => ({ ...prev, ...patch }));
+    // An edit is made to what is on stage, so a look being previewed is kept with it.
+    setDraftOverrides((prev) => ({ ...prev, ...preview, ...patch }));
+    setPreview(null);
     if (patch.head || patch.body) {
       visi.character({
         head: patch.head ?? activeCharacter.head,
@@ -660,11 +694,11 @@ export function App() {
       return [...prev.filter((c) => asNew || c.id !== profile.id), clean];
     });
     setActiveCharId(clean.id);
-    setDraftOverrides({});
+    dropChanges();
     showCharacter(clean);
     showToast(
       `Saved "${clean.name}"`,
-      asNew && unsaved
+      asNew && (unsaved || previewing)
         ? () => {
             setCustomCharacters((prev) => prev.filter((c) => c.id !== clean.id));
             undo();
@@ -682,8 +716,9 @@ export function App() {
     setCustomCharacters((prev) => prev.filter((c) => c.id !== id));
     if (activeCharId === id) {
       setActiveCharId(BUILT_IN_CHARACTERS[1].id);
-      setDraftOverrides({});
+      dropChanges();
       showCharacter(BUILT_IN_CHARACTERS[1]);
+      showResting();
     }
     const editsBefore = editCount.current;
     showToast(`Deleted "${removed.name}"`, () => {
@@ -708,11 +743,11 @@ export function App() {
     adoptFromStore(given);
   };
 
-  /** Copies what the store now shows into the avatar being edited, after a preset or a state has been loaded. */
+  /** Previews what the store now shows, after a preset or a state has been loaded. */
   const adoptFromStore = (given: { spikiness?: number; restingMood?: unknown }) => {
     noteEdit();
     const { head, body, spikiness, restingMood } = visi.state;
-    setDraftOverrides((prev) => ({
+    setPreview((prev) => ({
       ...prev,
       head,
       body,
@@ -753,24 +788,17 @@ export function App() {
   };
 
   const handleRandomize = () => {
-    const undoCharacter = rememberCharacter();
-    const feelingBefore = visi.state.feeling;
+    const undo = rememberCharacter();
     const pair = randomPair({ head: activeCharacter.head, body: activeCharacter.body });
     const fig = figureName(pair);
     const randomFeeling = FEELING_NAMES[Math.floor(Math.random() * FEELING_NAMES.length)];
     const randomSpike = Number((Math.random() * 0.85).toFixed(2));
-    handleUpdateActiveCharacter({
-      head: pair.head,
-      body: pair.body,
-      figure: fig ?? undefined,
-      spikiness: randomSpike,
-    });
+    noteEdit();
+    setPreview((prev) => ({ ...prev, ...pair, figure: fig ?? undefined, spikiness: randomSpike }));
+    visi.character(pair);
+    visi.setSpikiness(randomSpike);
     showFigure();
     visi.feel(randomFeeling, { over: 0.45 });
-    const undo = () => {
-      undoCharacter();
-      feelAgain(visiRef.current, feelingBefore);
-    };
     showToast(`${fig ? fig : `${pair.head} + ${pair.body}`} · ${randomFeeling}`, undo, true);
   };
 
@@ -930,7 +958,18 @@ export function App() {
                 </button>
               </div>
             </div>
-            {(unsaved || isShared) && (
+            {previewing ? (
+              <div className="unsaved-bar">
+                <span>Previewing a look</span>
+                <button type="button" className="btn btn-sm" onClick={handleLeavePreview}>
+                  <RotateCcw size={12} />
+                  Back to {draftCharacter.name}
+                </button>
+                <button type="button" className="btn btn-sm" onClick={handleKeepPreview}>
+                  Keep
+                </button>
+              </div>
+            ) : (unsaved || isShared) && (
               <div className="unsaved-bar">
                 <span>{isShared ? "From a shared link" : "Unsaved changes"}</span>
                 {unsaved && (
@@ -952,6 +991,8 @@ export function App() {
               characters={characters}
               activeCharacter={activeCharacter}
               activeFeeling={activeFeelingName}
+              isAtRestingMood={isAtRestingMood}
+              footerSlot={footerSlot}
               activeFraming={framing}
               activeForm={liveState.form}
               onSelectCharacter={handleSelectCharacter}
@@ -962,8 +1003,9 @@ export function App() {
                 const undo = rememberCharacter();
                 setCustomCharacters((prev) => [...prev, imp]);
                 setActiveCharId(imp.id);
-                setDraftOverrides({});
+                dropChanges();
                 showCharacter(imp);
+                showResting();
                 showToast(`Imported "${imp.name}"`, unsaved ? undo : undefined, true);
               }}
               onRandomize={handleRandomize}
@@ -974,9 +1016,13 @@ export function App() {
                 visi.form(nextForm);
               }}
               onPreviewFeeling={handleFeelNamed}
+              onShowResting={() => visi.feel(null)}
               editing={editingCharacter}
-              unsaved={unsaved}
-              onEditingChange={setEditingCharacter}
+              unsaved={unsaved || previewing}
+              onEditingChange={(next) => {
+                if (next) showResting();
+                setEditingCharacter(next);
+              }}
               onToast={showToast}
             />
           )}
@@ -1165,6 +1211,9 @@ export function App() {
             />
           )}
         </div>
+
+        {/* The builder puts its buttons here, below the part that scrolls. */}
+        <div ref={setFooterSlot} />
 
         <TransportBar
           character={activeCharacter}

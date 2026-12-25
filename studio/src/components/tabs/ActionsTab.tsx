@@ -172,7 +172,7 @@ export function ActionsTab({
           Activities layer independently over feelings — an avatar can be <strong>thinking</strong> and <strong>curious</strong> at the same time.
         </p>
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 7, marginBottom: 12 }}>
+        <div className="activity-grid">
           {ACTIVITY_NAMES.map((act) => {
             const active = activity === act;
             return (
@@ -181,6 +181,7 @@ export function ActionsTab({
                 id={`activity-btn-${act}`}
                 type="button"
                 className={`chip ${active ? "active" : ""}`}
+                aria-pressed={active}
                 style={{
                   justifyContent: "space-between",
                   padding: "9px 11px",
@@ -241,6 +242,7 @@ export function ActionsTab({
           <button
             type="button"
             className={`segmented-btn ${voiceMode === "auto" ? "active" : ""}`}
+            aria-pressed={voiceMode === "auto"}
             onClick={() => onVoiceModeChange("auto")}
           >
             Auto
@@ -248,6 +250,7 @@ export function ActionsTab({
           <button
             type="button"
             className={`segmented-btn ${voiceMode === "manual" ? "active" : ""}`}
+            aria-pressed={voiceMode === "manual"}
             onClick={() => {
               if (activity !== "speaking") onSetActivity("speaking");
               onVoiceModeChange("manual");
@@ -258,6 +261,7 @@ export function ActionsTab({
           <button
             type="button"
             className={`segmented-btn ${voiceMode === "synth" ? "active" : ""}`}
+            aria-pressed={voiceMode === "synth"}
             onClick={() => {
               if (activity !== "speaking") onSetActivity("speaking");
               onVoiceModeChange("synth");
@@ -269,6 +273,7 @@ export function ActionsTab({
           <button
             type="button"
             className={`segmented-btn ${voiceMode === "mic" ? "active" : ""}`}
+            aria-pressed={voiceMode === "mic"}
             onClick={() => {
               if (activity !== "speaking") onSetActivity("speaking");
               onVoiceModeChange(voiceMode === "mic" ? "auto" : "mic");
@@ -359,6 +364,7 @@ export function ActionsTab({
               key={side}
               type="button"
               className={`segmented-btn ${accentSide === side ? "active" : ""}`}
+              aria-pressed={accentSide === side}
               onClick={() => setAccentSide(side)}
             >
               Side: {side}

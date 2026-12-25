@@ -244,6 +244,7 @@ export function GazeTab({
             id="framing-bust-btn"
             type="button"
             className={`segmented-btn ${framing === "bust" ? "active" : ""}`}
+            aria-pressed={framing === "bust"}
             onClick={() => onFramingChange("bust")}
           >
             Bust (default)
@@ -252,6 +253,7 @@ export function GazeTab({
             id="framing-face-btn"
             type="button"
             className={`segmented-btn ${framing === "face" ? "active" : ""}`}
+            aria-pressed={framing === "face"}
             onClick={() => onFramingChange("face")}
           >
             Face (close crop)
@@ -264,6 +266,7 @@ export function GazeTab({
             id="form-figure-btn"
             type="button"
             className={`segmented-btn ${form === "figure" ? "active" : ""}`}
+            aria-pressed={form === "figure"}
             onClick={() => onFormChange("figure")}
           >
             <Eye size={14} />
@@ -273,6 +276,7 @@ export function GazeTab({
             id="form-ball-btn"
             type="button"
             className={`segmented-btn ${form === "ball" ? "active" : ""}`}
+            aria-pressed={form === "ball"}
             onClick={() => onFormChange("ball")}
           >
             <CircleDot size={14} />

@@ -5,10 +5,12 @@ type ThumbnailProps = {
   spec: SnapshotSpec;
   alt: string;
   className?: string;
+  /** An image to show until the render is ready. */
+  placeholder?: string;
 };
 
 /** Renders a cached WebGL snapshot of a visi character/feeling/pose using the shared offscreen renderer. */
-export function Thumbnail({ spec, alt, className }: ThumbnailProps) {
+export function Thumbnail({ spec, alt, className, placeholder }: ThumbnailProps) {
   const serialized = JSON.stringify(spec);
   const [src, setSrc] = useState<string>(() => snapshotEngine.getCached(spec) ?? "");
 
@@ -37,7 +39,8 @@ export function Thumbnail({ spec, alt, className }: ThumbnailProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [serialized]);
 
-  if (!src) {
+  const shown = src || placeholder;
+  if (!shown) {
     return (
       <div
         className={className}
@@ -51,5 +54,5 @@ export function Thumbnail({ spec, alt, className }: ThumbnailProps) {
     );
   }
 
-  return <img src={src} alt={alt} className={className} draggable={false} />;
+  return <img src={shown} alt={alt} className={className} draggable={false} />;
 }
